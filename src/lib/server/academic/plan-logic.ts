@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { calculateCourseAverage } from './grade-calculation';
+import { getCorrelativeEligibilityForSubjects } from './correlative-eligibility';
 
 const prisma = new PrismaClient();
 
@@ -28,124 +29,25 @@ interface SubjectStatusMap {
 }
 
 /**
- * Verifica si un estudiante puede cursar una materia
- * Revisa correlativas de tipo REGULAR (para cursar) y APROBADO (para promocionar)
+ * Comprueba correlativas para inscripción, usando la misma lógica que la trayectoria.
+ * La existencia de una inscripción vigente, cupos y período se validan en el flujo de inscripción.
  */
 export async function canStudentEnroll(
 	studentId: string,
 	subjectId: string,
 	careerId?: string
 ): Promise<EnrollmentCheck> {
-	// 1. Obtener correlativas requeridas
-	const correlativas = await prisma.subjectCorrelative.findMany({
-		where: {
-			subjectId,
-			isActive: true,
-			OR: [
-				{ careerId: null }, // Correlativas globales
-				{ careerId } // Correlativas específicas de carrera
-			]
-		},
-		include: {
-			requiredSubject: {
-				select: {
-					id: true,
-					code: true,
-					name: true
-				}
-			}
-		}
-	});
+	const eligibility = await getCorrelativeEligibilityForSubjects(studentId, careerId, [subjectId]);
+	const result = eligibility.get(subjectId);
 
-	// 2. Obtener estados del estudiante en todas las materias
-	const statuses = await prisma.studentSubjectStatus.findMany({
-		where: {
-			studentId
-		},
-		include: {
-			subject: {
-				select: {
-					id: true,
-					code: true
-				}
-			}
-		}
-	});
-
-	// 3. Construir mapa de estados
-	const statusMap: SubjectStatusMap = {};
-	for (const status of statuses) {
-		statusMap[status.subjectId] = {
-			regularityStatus: status.regularityStatus,
-			approved: status.approved
-		};
-	}
-
-	// 4. Verificar cada correlativa
-	const pending = {
-		regular: [] as string[],
-		approved: [] as string[],
-		final: [] as string[]
-	};
-	const warnings = [] as string[];
-
-	for (const corr of correlativas) {
-		const requiredSubjectId = corr.requiredSubjectId;
-		const studentStatus = statusMap[requiredSubjectId];
-		const subjectInfo = corr.requiredSubject;
-
-		const isRegular =
-			studentStatus &&
-			['REGULAR', 'APROBADO_LIBRE', 'APROBADO'].includes(studentStatus.regularityStatus);
-		const isApproved = studentStatus && studentStatus.approved;
-
-		switch (corr.correlativeType) {
-			case CorrelativeType.REGULAR:
-				// Para cursar regular: necesita regularizar la correlativa
-				if (!isRegular) {
-					pending.regular.push(`${subjectInfo.code} - ${subjectInfo.name}`);
-				}
-				break;
-
-			case CorrelativeType.APROBADO:
-				// Para cursar: necesita aprobar final la correlativa
-				if (!isApproved) {
-					pending.approved.push(`${subjectInfo.code} - ${subjectInfo.name}`);
-				}
-				break;
-
-			case CorrelativeType.LIBRE:
-				// Para cursar libre: solo necesita haberse inscripto (no aplica en este caso)
-				break;
-
-			case CorrelativeType.EQUIVALENCIA:
-				// Equivalencia: verificar si tiene equivalencia aprobada (por ahora simplificado)
-				if (!isApproved) {
-					pending.approved.push(`${subjectInfo.code} - ${subjectInfo.name} (equivalencia)`);
-				}
-				break;
-		}
-	}
-
-	// 5. Determinar si puede cursar
-	const canEnroll = pending.regular.length === 0 && pending.approved.length === 0;
-
-	// 6. Verificar si ya está inscripto
 	const existingStatus = await prisma.studentSubjectStatus.findFirst({
-		where: {
-			studentId,
-			subjectId
-		}
+		where: { studentId, subjectId }
 	});
-
-	if (existingStatus) {
-		warnings.push('El estudiante ya está inscripto en esta materia');
-	}
 
 	return {
-		canEnroll,
-		pending,
-		warnings
+		canEnroll: result?.canEnroll ?? false,
+		pending: result?.pending ?? { regular: [], approved: [], final: [] },
+		warnings: existingStatus ? ['El estudiante ya está inscripto en esta materia'] : []
 	};
 }
 

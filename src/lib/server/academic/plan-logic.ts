@@ -625,30 +625,22 @@ export async function getStudentProgress(studentId: string, careerId: string) {
  * Obtiene materias disponibles para inscripción de un estudiante
  */
 export async function getAvailableSubjects(studentId: string, careerId: string) {
-	// Obtener todas las materias de la carrera
 	const careerSubjects = await prisma.careerSubject.findMany({
-		where: {
-			careerId
-		},
-		include: {
-			subject: true
-		}
+		where: { careerId },
+		include: { subject: true }
 	});
 
-	// Filtrar las que puede cursar
-	const available = [];
+	// Evaluación agrupada: evita una consulta de correlativas por materia.
+	const eligibility = await getCorrelativeEligibilityForSubjects(
+		studentId,
+		careerId,
+		careerSubjects.map((item) => item.subjectId)
+	);
 
-	for (const cs of careerSubjects) {
-		const check = await canStudentEnroll(studentId, cs.subjectId, careerId);
-		if (check.canEnroll) {
-			available.push({
-				subject: cs.subject,
-				yearLevel: cs.yearLevel
-			});
-		}
-	}
-
-	return available.sort((a, b) => a.yearLevel - b.yearLevel);
+	return careerSubjects
+		.filter((item) => item.subject.active && eligibility.get(item.subjectId)?.canEnroll)
+		.map((item) => ({ subject: item.subject, yearLevel: item.yearLevel }))
+		.sort((a, b) => a.yearLevel - b.yearLevel);
 }
 
 /**

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import type { AcademicTrajectorySubject } from '$lib/types/academic-trajectory';
-	import type { SubjectCorrelativeEligibility } from '$lib/server/academic/correlative-eligibility';
+	import type { AcademicTrajectorySubject, SubjectCorrelativeEligibility } from '$lib/types/academic-trajectory';
 	import TrajectoryStatusBadge from './TrajectoryStatusBadge.svelte';
 	import TrajectorySubjectActions from './TrajectorySubjectActions.svelte';
 

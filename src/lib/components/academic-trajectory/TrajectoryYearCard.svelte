@@ -15,11 +15,13 @@
 		year,
 		selected,
 		canManage,
+		allowBulkApproval,
 		onSelect
 	}: {
 		year: YearSummary;
 		selected: boolean;
 		canManage: boolean;
+		allowBulkApproval: boolean;
 		onSelect: () => void;
 	} = $props();
 
@@ -86,7 +88,7 @@
 		</div>
 	</button>
 
-	{#if canManage}
+	{#if canManage && allowBulkApproval}
 		<div class="border-t border-slate-800 p-3">
 			<form
 				method="POST"

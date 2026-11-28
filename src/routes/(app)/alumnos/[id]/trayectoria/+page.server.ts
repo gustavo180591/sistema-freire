@@ -9,6 +9,7 @@ import { canViewStudentAcademicDetails } from '$lib/server/auth/student-history-
 import { requireRole } from '$lib/server/auth/authorization';
 import { requirePermission } from '$lib/server/auth/permissions-granular';
 import { getStudentAcademicTrajectory } from '$lib/server/academic/academic-trajectory-service';
+import { getCorrelativeEligibilityForSubjects } from '$lib/server/academic/correlative-eligibility';
 import {
 	AcademicAccreditationError,
 	approveManualAcademicYear
@@ -118,8 +119,18 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		throw error(404, 'Alumno no encontrado');
 	}
 
+	const higherYearSubjects = trajectory.subjects.filter(
+		(subject) => subject.yearLevel > trajectory.student.currentYear
+	);
+	const eligibility = await getCorrelativeEligibilityForSubjects(
+		params.id,
+		trajectory.student.career.id,
+		higherYearSubjects.map((subject) => subject.id)
+	);
+
 	return {
 		trajectory,
+		higherYearEligibility: Object.fromEntries(eligibility),
 		canManageTrajectory: locals.user?.activeRole === 'PRECEPTOR'
 	};
 };

@@ -1,15 +1,6 @@
 import { CorrelativeType } from '@prisma/client';
 import { prisma } from '$lib/server/db/prisma';
-
-export interface SubjectCorrelativeEligibility {
-	canEnroll: boolean;
-	configured: boolean;
-	pending: {
-		regular: string[];
-		approved: string[];
-		final: string[];
-	};
-}
+import type { SubjectCorrelativeEligibility } from '$lib/types/academic-trajectory';
 
 interface CorrelativeRequirement {
 	subjectId: string;

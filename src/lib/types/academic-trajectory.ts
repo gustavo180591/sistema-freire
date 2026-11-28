@@ -8,6 +8,16 @@ export type AcademicTrajectorySubjectState =
 	| 'FREE'
 	| 'NOT_STARTED';
 
+export interface SubjectCorrelativeEligibility {
+	canEnroll: boolean;
+	configured: boolean;
+	pending: {
+		regular: string[];
+		approved: string[];
+		final: string[];
+	};
+}
+
 export type AcademicRecordSourceValue = 'SYSTEM' | 'MANUAL' | 'IMPORT';
 
 export type TrajectoryAccreditationType =

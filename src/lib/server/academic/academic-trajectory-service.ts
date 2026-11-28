@@ -40,6 +40,7 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 			status: true,
 			currentYear: true,
 			careerId: true,
+			studyPlanId: true,
 			locationId: true,
 			career: {
 				select: {
@@ -163,8 +164,15 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 		}
 	});
 
+	const assignedStudyPlan = student.studyPlanId
+		? await prisma.studyPlan.findFirst({
+				where: { id: student.studyPlanId, careerId: student.careerId },
+				select: { id: true, name: true, version: true }
+			})
+		: null;
+
 	const studyPlan =
-		defaultStudyPlan ??
+		assignedStudyPlan ?? defaultStudyPlan ??
 		(await prisma.studyPlan.findFirst({
 			where: {
 				careerId: student.careerId,

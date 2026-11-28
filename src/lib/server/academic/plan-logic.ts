@@ -21,13 +21,6 @@ interface EnrollmentCheck {
 	warnings: string[];
 }
 
-interface SubjectStatusMap {
-	[subjectId: string]: {
-		regularityStatus: string;
-		approved: boolean;
-	};
-}
-
 /**
  * Comprueba correlativas para inscripción, usando la misma lógica que la trayectoria.
  * La existencia de una inscripción vigente, cupos y período se validan en el flujo de inscripción.

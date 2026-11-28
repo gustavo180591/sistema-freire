@@ -46,13 +46,8 @@
 		};
 	});
 
-	const visibleSubjectsByYear = $derived(
-		trajectory.subjectsByYear.filter(
-			(group) =>
-				group.yearLevel <= student.currentYear ||
-				group.subjects.some((subject) => subject.state !== 'NOT_STARTED')
-		)
-	);
+	// Todos los años del plan permanecen visibles, aun sin cursadas previas.
+	const visibleSubjectsByYear = $derived(trajectory.subjectsByYear);
 
 	let selectedYearLevel = $state<number | null>(null);
 
@@ -189,7 +184,7 @@
 		<div class="mb-4">
 			<h2 class="text-lg font-semibold text-white">Años de la trayectoria</h2>
 			<p class="mt-1 text-sm text-slate-400">
-				Seleccioná un año para consultar o cargar rápidamente su situación académica.
+				Seleccioná cualquier año del plan. Las materias de años superiores requieren cumplir las correlatividades.
 			</p>
 		</div>
 
@@ -199,6 +194,7 @@
 					{year}
 					selected={effectiveSelectedYearLevel === year.yearLevel}
 					canManage={data.canManageTrajectory}
+					allowBulkApproval={year.yearLevel <= student.currentYear}
 					onSelect={() => {
 						selectedYearLevel = year.yearLevel;
 					}}
@@ -213,6 +209,8 @@
 				yearLevel={selectedYear.yearLevel}
 				subjects={selectedYear.subjects}
 				canManage={data.canManageTrajectory}
+				currentYear={student.currentYear}
+				eligibilityBySubject={data.higherYearEligibility}
 			/>
 		{/key}
 

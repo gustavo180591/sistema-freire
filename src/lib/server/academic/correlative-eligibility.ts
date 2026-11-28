@@ -71,7 +71,9 @@ export function evaluateCorrelativeEligibility(
 				}
 				break;
 			case CorrelativeType.LIBRE:
-				// La regla LIBRE no bloqueaba la inscripción en la implementación anterior.
+			case CorrelativeType.APROBADO_APROBAR:
+				// No bloquean la cursada en la lógica existente. La aprobación
+				// definitiva se valida por separado al rendir o acreditar.
 				break;
 		}
 

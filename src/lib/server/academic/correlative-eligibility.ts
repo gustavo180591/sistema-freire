@@ -15,6 +15,7 @@ interface CorrelativeRequirement {
 interface RequiredSubjectStatus {
 	approved: boolean;
 	regularityStatus: string;
+	regularityExpiresAt?: Date | null;
 }
 
 /**
@@ -25,13 +26,15 @@ export function evaluateCorrelativeEligibility(
 	subjectIds: readonly string[],
 	correlatives: readonly CorrelativeRequirement[],
 	statusBySubject: ReadonlyMap<string, RequiredSubjectStatus>,
-	accreditedSubjectIds: ReadonlySet<string>
+	accreditedSubjectIds: ReadonlySet<string>,
+	now: Date = new Date()
 ): Map<string, SubjectCorrelativeEligibility> {
 	const result = new Map<string, SubjectCorrelativeEligibility>();
 
 	for (const subjectId of subjectIds) {
 		result.set(subjectId, {
 			canEnroll: true,
+			canApprove: true,
 			configured: false,
 			pending: { regular: [], approved: [], final: [] }
 		});
@@ -47,7 +50,12 @@ export function evaluateCorrelativeEligibility(
 		const status = statusBySubject.get(correlative.requiredSubjectId);
 		const approved = Boolean(status?.approved) ||
 			accreditedSubjectIds.has(correlative.requiredSubjectId);
-		const regular = approved || status?.regularityStatus === 'REGULAR';
+		const regular = approved || (
+			status?.regularityStatus === 'REGULAR' &&
+			(status.regularityExpiresAt === undefined ||
+				status.regularityExpiresAt === null ||
+				status.regularityExpiresAt.getTime() >= now.getTime())
+		);
 		const label = `${correlative.requiredSubject.code} - ${correlative.requiredSubject.name}`;
 
 		switch (correlative.correlativeType) {
@@ -70,16 +78,21 @@ export function evaluateCorrelativeEligibility(
 					}
 				}
 				break;
-			case CorrelativeType.LIBRE:
 			case CorrelativeType.APROBADO_APROBAR:
-				// No bloquean la cursada en la lógica existente. La aprobación
-				// definitiva se valida por separado al rendir o acreditar.
+				// Permite cursar, pero exige aprobación definitiva para acreditar.
+				if (!approved && !eligibility.pending.final.includes(label)) {
+					eligibility.pending.final.push(label);
+				}
+				break;
+			case CorrelativeType.LIBRE:
+				// La regla LIBRE no impide cursar en el comportamiento actual.
 				break;
 		}
 
 		eligibility.canEnroll =
 			eligibility.pending.regular.length === 0 &&
 			eligibility.pending.approved.length === 0;
+		eligibility.canApprove = eligibility.canEnroll && eligibility.pending.final.length === 0;
 	}
 
 	return result;
@@ -114,7 +127,7 @@ export async function getCorrelativeEligibilityForSubjects(
 		return evaluateCorrelativeEligibility(ids, correlatives, new Map(), new Set());
 	}
 
-	const [statuses, accreditations] = await Promise.all([
+	const [statuses, accreditations, enrollmentsWithResult] = await Promise.all([
 		prisma.studentSubjectStatus.findMany({
 			where: { studentId, subjectId: { in: requiredIds } },
 			select: { subjectId: true, approved: true, regularityStatus: true }
@@ -122,13 +135,71 @@ export async function getCorrelativeEligibilityForSubjects(
 		prisma.subjectAccreditation.findMany({
 			where: { studentId, subjectId: { in: requiredIds } },
 			select: { subjectId: true }
+		}),
+		prisma.subjectEnrollment.findMany({
+			where: {
+				studentId,
+				subjectId: { in: requiredIds },
+				courseResult: { isNot: null }
+			},
+			select: {
+				subjectId: true,
+				academicYear: true,
+				enrolledAt: true,
+				academicTerm: { select: { year: true } },
+				courseResult: {
+					select: {
+						courseStatus: true,
+						academicStatus: true,
+						regularityExpiresAt: true
+					}
+				}
+			}
 		})
 	]);
+
+	const statusBySubject = new Map<string, RequiredSubjectStatus>(
+		statuses.map((status) => [status.subjectId, status])
+	);
+
+	// La cursada más reciente con resultado tiene precedencia sobre el estado legacy.
+	// Orden equivalente al utilizado para la trayectoria del estudiante.
+	const sortedEnrollments = [...enrollmentsWithResult].sort((a, b) => {
+		const yearA = a.academicYear ?? a.academicTerm?.year ?? a.enrolledAt.getFullYear();
+		const yearB = b.academicYear ?? b.academicTerm?.year ?? b.enrolledAt.getFullYear();
+		return yearB - yearA || b.enrolledAt.getTime() - a.enrolledAt.getTime();
+	});
+
+	const processedSubjects = new Set<string>();
+
+	for (const enrollment of sortedEnrollments) {
+		if (processedSubjects.has(enrollment.subjectId) || !enrollment.courseResult) continue;
+		processedSubjects.add(enrollment.subjectId);
+
+		const course = enrollment.courseResult;
+		const legacy = statusBySubject.get(enrollment.subjectId) ?? {
+			approved: false,
+			regularityStatus: 'LIBRE'
+		};
+
+		const regularityStatus =
+			course.courseStatus === 'PASSED_COURSE' || course.academicStatus === 'REGULAR'
+				? 'REGULAR'
+				: course.courseStatus === 'FAILED_COURSE' || course.academicStatus === 'LIBRE'
+					? 'LIBRE'
+					: legacy.regularityStatus;
+
+		statusBySubject.set(enrollment.subjectId, {
+			...legacy,
+			regularityStatus,
+			regularityExpiresAt: course.regularityExpiresAt
+		});
+	}
 
 	return evaluateCorrelativeEligibility(
 		ids,
 		correlatives,
-		new Map(statuses.map((status) => [status.subjectId, status])),
+		statusBySubject,
 		new Set(accreditations.map((accreditation) => accreditation.subjectId))
 	);
 }

@@ -158,17 +158,31 @@ export async function saveManualTrajectoryStates(input: SaveManualTrajectoryStat
 			[...normalizedChanges.keys()]
 		);
 
-		for (const subjectId of normalizedChanges.keys()) {
+		for (const [subjectId, status] of normalizedChanges) {
+			const subject = subjectsById.get(subjectId);
+			if (!subject?.isCurrentPlanSubject) {
+				throw new ManualTrajectoryStateError(
+					409,
+					'La materia no pertenece al plan de estudios actual del alumno'
+				);
+			}
+
 			const eligibility = eligibilityBySubject.get(subjectId);
 			if (!eligibility?.canEnroll) {
-				const subject = subjectsById.get(subjectId);
 				const pending = eligibility
 					? [...eligibility.pending.regular, ...eligibility.pending.approved].join('; ')
 					: 'No fue posible comprobar las correlatividades';
 
 				throw new ManualTrajectoryStateError(
 					409,
-					`${subject?.name ?? 'La materia'} no está habilitada para este alumno. ${pending}`
+					`${subject.name} no está habilitada para cursar. ${pending}`
+				);
+			}
+
+			if ((status === 'APPROVED' || status === 'PROMOTED') && !eligibility.canApprove) {
+				throw new ManualTrajectoryStateError(
+					409,
+					`${subject.name} requiere correlativas aprobadas para acreditarse: ${eligibility.pending.final.join('; ')}`
 				);
 			}
 		}

@@ -185,9 +185,7 @@
 					{#if !subject.isCurrentPlanSubject}
 						<p class="mt-2 text-xs text-slate-400">Antecedente de otro plan · solo lectura</p>
 					{:else if isHigherYear}
-						{#if !subject.isCurrentPlanSubject}
-							<p class="mt-2 text-xs text-slate-400">Antecedente de otro plan · solo lectura</p>
-						{:else if canEditSubject(subject)}
+						{#if canEditSubject(subject)}
 							<p class="mt-2 text-xs text-emerald-300">Sin correlativas pendientes para cursar</p>
 							{#if !eligibilityBySubject[subject.id]?.canApprove}
 								<p class="mt-2 text-xs text-amber-300">Para acreditar faltan: {eligibilityBySubject[subject.id].pending.final.join('; ')}</p>

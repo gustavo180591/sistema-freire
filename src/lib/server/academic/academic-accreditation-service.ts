@@ -61,7 +61,7 @@ export async function saveManualAcademicYearStatuses(input: SaveManualAcademicYe
 
 	const yearSubjects = new Map(
 		trajectory.subjects
-			.filter((subject) => subject.yearLevel === input.yearLevel)
+			.filter((subject) => subject.yearLevel === input.yearLevel && subject.isCurrentPlanSubject)
 			.map((subject) => [subject.id, subject])
 	);
 
@@ -258,7 +258,7 @@ export async function approveManualAcademicYear(input: ApproveManualAcademicYear
 	}
 
 	const yearSubjects = trajectory.subjects.filter(
-		(subject) => subject.yearLevel === input.yearLevel
+		(subject) => subject.yearLevel === input.yearLevel && subject.isCurrentPlanSubject
 	);
 
 	if (yearSubjects.length === 0) {

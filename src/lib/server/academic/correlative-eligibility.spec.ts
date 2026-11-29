@@ -80,4 +80,68 @@ describe('evaluateCorrelativeEligibility', () => {
 
 		expect(result?.pending.regular).toHaveLength(1);
 	});
+
+	it('rechaza una regularidad vencida aunque el estado legacy siga como REGULAR', () => {
+		const result = evaluateCorrelativeEligibility(
+			['tercero'],
+			[regular],
+			new Map([
+				['segundo', {
+					approved: false,
+					regularityStatus: 'REGULAR',
+					regularityExpiresAt: new Date('2026-01-31T00:00:00.000Z')
+				}]
+			]),
+			new Set(),
+			new Date('2026-11-28T12:00:00.000Z')
+		).get('tercero');
+
+		expect(result?.canEnroll).toBe(false);
+		expect(result?.pending.regular).toEqual(['MAT-201 - Matemática II']);
+	});
+
+	it('no aplica vencimientos de regularidad a materias ya aprobadas', () => {
+		const result = evaluateCorrelativeEligibility(
+			['tercero'],
+			[regular],
+			new Map([
+				['segundo', {
+					approved: true,
+					regularityStatus: 'REGULAR',
+					regularityExpiresAt: new Date('2026-01-31T00:00:00.000Z')
+				}]
+			]),
+			new Set(),
+			new Date('2026-11-28T12:00:00.000Z')
+		).get('tercero');
+
+		expect(result?.canEnroll).toBe(true);
+	});
+
+	it('permite cursar con APROBADO_APROBAR pendiente pero impide acreditar', () => {
+		const finalRequirement = {
+			...approved,
+			correlativeType: CorrelativeType.APROBADO_APROBAR
+		};
+		const pending = evaluateCorrelativeEligibility(
+			['tercero'],
+			[finalRequirement],
+			new Map(),
+			new Set()
+		).get('tercero');
+
+		expect(pending?.canEnroll).toBe(true);
+		expect(pending?.canApprove).toBe(false);
+		expect(pending?.pending.final).toEqual(['MAT-101 - Matemática I']);
+
+		const completed = evaluateCorrelativeEligibility(
+			['tercero'],
+			[finalRequirement],
+			new Map([['primero', { approved: true, regularityStatus: 'LIBRE' }]]),
+			new Set()
+		).get('tercero');
+
+		expect(completed?.canEnroll).toBe(true);
+		expect(completed?.canApprove).toBe(true);
+	});
 });

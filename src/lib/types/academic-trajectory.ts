@@ -10,6 +10,7 @@ export type AcademicTrajectorySubjectState =
 
 export interface SubjectCorrelativeEligibility {
 	canEnroll: boolean;
+	canApprove: boolean;
 	configured: boolean;
 	pending: {
 		regular: string[];
@@ -67,6 +68,7 @@ export interface AcademicTrajectorySubject {
 	yearLevel: number;
 	sortOrder: number;
 	active: boolean;
+	isCurrentPlanSubject: boolean;
 	state: AcademicTrajectorySubjectState;
 	approval: {
 		method: ApprovalMethod;

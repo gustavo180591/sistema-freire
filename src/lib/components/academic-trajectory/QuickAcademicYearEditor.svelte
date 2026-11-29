@@ -33,7 +33,8 @@
 	const pendingSubjects = $derived(subjects.filter((subject) => subject.state === 'NOT_STARTED'));
 
 	function canEditSubject(subject: AcademicTrajectorySubject): boolean {
-		return !isHigherYear || eligibilityBySubject[subject.id]?.canEnroll === true;
+		return !isHigherYear ||
+			(subject.isCurrentPlanSubject && eligibilityBySubject[subject.id]?.canEnroll === true);
 	}
 
 	function pendingCorrelatives(subject: AcademicTrajectorySubject): string {
@@ -180,8 +181,13 @@
 					</p>
 
 					{#if isHigherYear}
-						{#if canEditSubject(subject)}
-							<p class="mt-2 text-xs text-emerald-300">Sin correlativas pendientes registradas</p>
+						{#if !subject.isCurrentPlanSubject}
+							<p class="mt-2 text-xs text-slate-400">Antecedente de otro plan · solo lectura</p>
+						{:else if canEditSubject(subject)}
+							<p class="mt-2 text-xs text-emerald-300">Sin correlativas pendientes para cursar</p>
+							{#if !eligibilityBySubject[subject.id]?.canApprove}
+								<p class="mt-2 text-xs text-amber-300">Para acreditar faltan: {eligibilityBySubject[subject.id].pending.final.join('; ')}</p>
+							{/if}
 						{:else}
 							<p class="mt-2 text-xs text-amber-300">Correlativas pendientes: {pendingCorrelatives(subject)}</p>
 						{/if}
@@ -219,9 +225,9 @@
 
 							<option value="FREE"> Libre </option>
 
-							<option value="PROMOTED"> Promoción </option>
+							<option value="PROMOTED" disabled={isHigherYear && !eligibilityBySubject[subject.id]?.canApprove}> Promoción </option>
 
-							<option value="APPROVED"> Aprobada </option>
+							<option value="APPROVED" disabled={isHigherYear && !eligibilityBySubject[subject.id]?.canApprove}> Aprobada </option>
 						</select>
 					{:else}
 						<div

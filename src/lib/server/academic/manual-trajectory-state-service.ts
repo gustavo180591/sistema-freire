@@ -142,6 +142,13 @@ export async function saveManualTrajectoryStates(input: SaveManualTrajectoryStat
 			);
 		}
 
+		if (!subjectsById.get(change.subjectId)?.isCurrentPlanSubject) {
+			throw new ManualTrajectoryStateError(
+				409,
+				'La materia pertenece a un plan anterior y solo puede consultarse como antecedente'
+			);
+		}
+
 		normalizedChanges.set(change.subjectId, change.status);
 	}
 
@@ -159,14 +166,7 @@ export async function saveManualTrajectoryStates(input: SaveManualTrajectoryStat
 		);
 
 		for (const [subjectId, status] of normalizedChanges) {
-			const subject = subjectsById.get(subjectId);
-			if (!subject?.isCurrentPlanSubject) {
-				throw new ManualTrajectoryStateError(
-					409,
-					'La materia no pertenece al plan de estudios actual del alumno'
-				);
-			}
-
+			const subject = subjectsById.get(subjectId)!;
 			const eligibility = eligibilityBySubject.get(subjectId);
 			if (!eligibility?.canEnroll) {
 				const pending = eligibility

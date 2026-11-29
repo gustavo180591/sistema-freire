@@ -30,11 +30,13 @@
 
 	const isHigherYear = $derived(yearLevel > currentYear);
 
-	const pendingSubjects = $derived(subjects.filter((subject) => subject.state === 'NOT_STARTED'));
+	const pendingSubjects = $derived(subjects.filter(
+		(subject) => subject.isCurrentPlanSubject && subject.state === 'NOT_STARTED'
+	));
 
 	function canEditSubject(subject: AcademicTrajectorySubject): boolean {
-		return !isHigherYear ||
-			(subject.isCurrentPlanSubject && eligibilityBySubject[subject.id]?.canEnroll === true);
+		return subject.isCurrentPlanSubject &&
+			(!isHigherYear || eligibilityBySubject[subject.id]?.canEnroll === true);
 	}
 
 	function pendingCorrelatives(subject: AcademicTrajectorySubject): string {
@@ -180,7 +182,9 @@
 						{subject.code}
 					</p>
 
-					{#if isHigherYear}
+					{#if !subject.isCurrentPlanSubject}
+						<p class="mt-2 text-xs text-slate-400">Antecedente de otro plan · solo lectura</p>
+					{:else if isHigherYear}
 						{#if !subject.isCurrentPlanSubject}
 							<p class="mt-2 text-xs text-slate-400">Antecedente de otro plan · solo lectura</p>
 						{:else if canEditSubject(subject)}

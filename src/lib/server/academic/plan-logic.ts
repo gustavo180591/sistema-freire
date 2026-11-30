@@ -8,6 +8,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import { calculateCourseAverage } from './grade-calculation';
 import { getCorrelativeEligibilityForSubjects } from './correlative-eligibility';
+import { getStudentEnrollmentCurriculum } from './student-enrollment-curriculum';
 
 const prisma = new PrismaClient();
 
@@ -618,21 +619,21 @@ export async function getStudentProgress(studentId: string, careerId: string) {
  * Obtiene materias disponibles para inscripción de un estudiante
  */
 export async function getAvailableSubjects(studentId: string, careerId: string) {
-	const careerSubjects = await prisma.careerSubject.findMany({
-		where: { careerId },
-		include: { subject: true }
-	});
+	const curriculum = await getStudentEnrollmentCurriculum(studentId);
 
-	// Evaluación agrupada: evita una consulta de correlativas por materia.
+	if (!curriculum || curriculum.student.careerId !== careerId) return [];
+
+	// No se muestran materias ajenas al plan vigente del alumno.
+	const eligibleSubjects = curriculum.subjects.filter((item) => item.subject.active);
+
 	const eligibility = await getCorrelativeEligibilityForSubjects(
 		studentId,
 		careerId,
-		careerSubjects.map((item) => item.subjectId)
+		eligibleSubjects.map((item) => item.subject.id)
 	);
 
-	return careerSubjects
-		.filter((item) => item.subject.active && eligibility.get(item.subjectId)?.canEnroll)
-		.map((item) => ({ subject: item.subject, yearLevel: item.yearLevel }))
+	return eligibleSubjects
+		.filter((item) => eligibility.get(item.subject.id)?.canEnroll)
 		.sort((a, b) => a.yearLevel - b.yearLevel);
 }
 

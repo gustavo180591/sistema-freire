@@ -48,14 +48,14 @@ export function evaluateCorrelativeEligibility(
 		eligibility.configured = true;
 
 		const status = statusBySubject.get(correlative.requiredSubjectId);
-		const approved = Boolean(status?.approved) ||
-			accreditedSubjectIds.has(correlative.requiredSubjectId);
-		const regular = approved || (
-			status?.regularityStatus === 'REGULAR' &&
-			(status.regularityExpiresAt === undefined ||
-				status.regularityExpiresAt === null ||
-				status.regularityExpiresAt.getTime() >= now.getTime())
-		);
+		const approved =
+			Boolean(status?.approved) || accreditedSubjectIds.has(correlative.requiredSubjectId);
+		const regular =
+			approved ||
+			(status?.regularityStatus === 'REGULAR' &&
+				(status.regularityExpiresAt === undefined ||
+					status.regularityExpiresAt === null ||
+					status.regularityExpiresAt.getTime() >= now.getTime()));
 		const label = `${correlative.requiredSubject.code} - ${correlative.requiredSubject.name}`;
 
 		switch (correlative.correlativeType) {
@@ -90,8 +90,7 @@ export function evaluateCorrelativeEligibility(
 		}
 
 		eligibility.canEnroll =
-			eligibility.pending.regular.length === 0 &&
-			eligibility.pending.approved.length === 0;
+			eligibility.pending.regular.length === 0 && eligibility.pending.approved.length === 0;
 		eligibility.canApprove = eligibility.canEnroll && eligibility.pending.final.length === 0;
 	}
 

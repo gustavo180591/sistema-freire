@@ -86,11 +86,14 @@ describe('evaluateCorrelativeEligibility', () => {
 			['tercero'],
 			[regular],
 			new Map([
-				['segundo', {
-					approved: false,
-					regularityStatus: 'REGULAR',
-					regularityExpiresAt: new Date('2026-01-31T00:00:00.000Z')
-				}]
+				[
+					'segundo',
+					{
+						approved: false,
+						regularityStatus: 'REGULAR',
+						regularityExpiresAt: new Date('2026-01-31T00:00:00.000Z')
+					}
+				]
 			]),
 			new Set(),
 			new Date('2026-11-28T12:00:00.000Z')
@@ -105,11 +108,14 @@ describe('evaluateCorrelativeEligibility', () => {
 			['tercero'],
 			[regular],
 			new Map([
-				['segundo', {
-					approved: true,
-					regularityStatus: 'REGULAR',
-					regularityExpiresAt: new Date('2026-01-31T00:00:00.000Z')
-				}]
+				[
+					'segundo',
+					{
+						approved: true,
+						regularityStatus: 'REGULAR',
+						regularityExpiresAt: new Date('2026-01-31T00:00:00.000Z')
+					}
+				]
 			]),
 			new Set(),
 			new Date('2026-11-28T12:00:00.000Z')

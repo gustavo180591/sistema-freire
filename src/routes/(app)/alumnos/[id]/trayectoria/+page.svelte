@@ -184,7 +184,8 @@
 		<div class="mb-4">
 			<h2 class="text-lg font-semibold text-white">Años de la trayectoria</h2>
 			<p class="mt-1 text-sm text-slate-400">
-				Seleccioná cualquier año del plan. Las materias de años superiores requieren cumplir las correlatividades.
+				Seleccioná cualquier año del plan. Las materias de años superiores requieren cumplir las
+				correlatividades.
 			</p>
 		</div>
 

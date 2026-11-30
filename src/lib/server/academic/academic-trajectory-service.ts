@@ -172,7 +172,8 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 		: null;
 
 	const studyPlan =
-		assignedStudyPlan ?? defaultStudyPlan ??
+		assignedStudyPlan ??
+		defaultStudyPlan ??
 		(await prisma.studyPlan.findFirst({
 			where: {
 				careerId: student.careerId,
@@ -285,9 +286,7 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 		}
 	>();
 
-	const careerYears = new Map(
-		careerSubjects.map((item) => [item.subject.id, item.yearLevel])
-	);
+	const careerYears = new Map(careerSubjects.map((item) => [item.subject.id, item.yearLevel]));
 
 	if (planSubjects.length > 0) {
 		// Los planes individuales tienen precedencia sobre el catálogo general de la carrera.

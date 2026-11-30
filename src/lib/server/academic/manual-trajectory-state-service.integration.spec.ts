@@ -112,8 +112,14 @@ describe.skipIf(!enabled)('Trayectoria académica: integración con PostgreSQL a
 		]);
 
 		const allSubjects = [
-			firstRequired, secondRegular, secondExpired, thirdAllowed,
-			thirdBlocked, thirdExpired, oldYearTwo, oldYearThree
+			firstRequired,
+			secondRegular,
+			secondExpired,
+			thirdAllowed,
+			thirdBlocked,
+			thirdExpired,
+			oldYearTwo,
+			oldYearThree
 		];
 
 		await prisma.careerSubject.createMany({
@@ -198,20 +204,28 @@ describe.skipIf(!enabled)('Trayectoria académica: integración con PostgreSQL a
 		await prisma.subjectCorrelative.createMany({
 			data: [
 				{
-					careerId: career.id, subjectId: thirdAllowed.id,
-					requiredSubjectId: secondRegular.id, correlativeType: CorrelativeType.REGULAR
+					careerId: career.id,
+					subjectId: thirdAllowed.id,
+					requiredSubjectId: secondRegular.id,
+					correlativeType: CorrelativeType.REGULAR
 				},
 				{
-					careerId: career.id, subjectId: thirdAllowed.id,
-					requiredSubjectId: firstRequired.id, correlativeType: CorrelativeType.APROBADO_APROBAR
+					careerId: career.id,
+					subjectId: thirdAllowed.id,
+					requiredSubjectId: firstRequired.id,
+					correlativeType: CorrelativeType.APROBADO_APROBAR
 				},
 				{
-					careerId: career.id, subjectId: thirdBlocked.id,
-					requiredSubjectId: firstRequired.id, correlativeType: CorrelativeType.APROBADO
+					careerId: career.id,
+					subjectId: thirdBlocked.id,
+					requiredSubjectId: firstRequired.id,
+					correlativeType: CorrelativeType.APROBADO
 				},
 				{
-					careerId: career.id, subjectId: thirdExpired.id,
-					requiredSubjectId: secondExpired.id, correlativeType: CorrelativeType.REGULAR
+					careerId: career.id,
+					subjectId: thirdExpired.id,
+					requiredSubjectId: secondExpired.id,
+					correlativeType: CorrelativeType.REGULAR
 				}
 			]
 		});
@@ -271,8 +285,12 @@ describe.skipIf(!enabled)('Trayectoria académica: integración con PostgreSQL a
 
 		expect(trajectory?.studyPlan?.id).toBe(data.planId);
 		expect(trajectory?.student.currentYear).toBe(2);
-		expect(trajectory?.subjects.find((s) => s.id === data.thirdAllowedId)?.isCurrentPlanSubject).toBe(true);
-		expect(trajectory?.subjects.find((s) => s.id === data.oldYearThreeId)?.isCurrentPlanSubject).toBe(false);
+		expect(
+			trajectory?.subjects.find((s) => s.id === data.thirdAllowedId)?.isCurrentPlanSubject
+		).toBe(true);
+		expect(
+			trajectory?.subjects.find((s) => s.id === data.oldYearThreeId)?.isCurrentPlanSubject
+		).toBe(false);
 		expect(trajectory?.subjects.find((s) => s.id === data.oldYearTwoId)?.state).toBe('APPROVED');
 	});
 
@@ -281,26 +299,34 @@ describe.skipIf(!enabled)('Trayectoria académica: integración con PostgreSQL a
 
 		await expect(
 			saveManualTrajectoryStates({
-				studentId: data.studentId, yearLevel: 3, userId: data.userId,
+				studentId: data.studentId,
+				yearLevel: 3,
+				userId: data.userId,
 				changes: [{ subjectId: data.thirdBlockedId, status: 'TAKING' }]
 			})
 		).rejects.toMatchObject({ status: 409 });
 
-		expect(await prisma.studentSubjectStatus.findUnique({
-			where: { studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdBlockedId } }
-		})).toBeNull();
+		expect(
+			await prisma.studentSubjectStatus.findUnique({
+				where: {
+					studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdBlockedId }
+				}
+			})
+		).toBeNull();
 	});
 
 	it('rechaza regularidad vencida y evita escrituras parciales en una carga mixta', async () => {
 		const data = getFixture();
-		const eligibility = await getCorrelativeEligibilityForSubjects(
-			data.studentId, data.careerId, [data.thirdExpiredId]
-		);
+		const eligibility = await getCorrelativeEligibilityForSubjects(data.studentId, data.careerId, [
+			data.thirdExpiredId
+		]);
 		expect(eligibility.get(data.thirdExpiredId)?.canEnroll).toBe(false);
 
 		await expect(
 			saveManualTrajectoryStates({
-				studentId: data.studentId, yearLevel: 3, userId: data.userId,
+				studentId: data.studentId,
+				yearLevel: 3,
+				userId: data.userId,
 				changes: [
 					{ subjectId: data.thirdAllowedId, status: 'TAKING' },
 					{ subjectId: data.thirdExpiredId, status: 'TAKING' }
@@ -308,23 +334,35 @@ describe.skipIf(!enabled)('Trayectoria académica: integración con PostgreSQL a
 			})
 		).rejects.toMatchObject({ status: 409 });
 
-		expect(await prisma.studentSubjectStatus.findUnique({
-			where: { studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdAllowedId } }
-		})).toBeNull();
+		expect(
+			await prisma.studentSubjectStatus.findUnique({
+				where: {
+					studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdAllowedId }
+				}
+			})
+		).toBeNull();
 	});
 
 	it('protege antecedentes de otro plan en años inferiores y superiores', async () => {
 		const data = getFixture();
 
-		await expect(saveManualTrajectoryStates({
-			studentId: data.studentId, yearLevel: 3, userId: data.userId,
-			changes: [{ subjectId: data.oldYearThreeId, status: 'APPROVED' }]
-		})).rejects.toMatchObject({ status: 409 });
+		await expect(
+			saveManualTrajectoryStates({
+				studentId: data.studentId,
+				yearLevel: 3,
+				userId: data.userId,
+				changes: [{ subjectId: data.oldYearThreeId, status: 'APPROVED' }]
+			})
+		).rejects.toMatchObject({ status: 409 });
 
-		await expect(saveManualAcademicYearStatuses({
-			studentId: data.studentId, yearLevel: 2, userId: data.userId,
-			changes: [{ subjectId: data.oldYearTwoId, status: 'APPROVED' }]
-		})).rejects.toMatchObject({ status: 400 });
+		await expect(
+			saveManualAcademicYearStatuses({
+				studentId: data.studentId,
+				yearLevel: 2,
+				userId: data.userId,
+				changes: [{ subjectId: data.oldYearTwoId, status: 'APPROVED' }]
+			})
+		).rejects.toMatchObject({ status: 400 });
 
 		const prior = await prisma.studentSubjectStatus.findUnique({
 			where: { studentId_subjectId: { studentId: data.studentId, subjectId: data.oldYearThreeId } }
@@ -334,14 +372,16 @@ describe.skipIf(!enabled)('Trayectoria académica: integración con PostgreSQL a
 
 	it('permite cursar tercero cumpliendo correlativas sin cambiar el año ni acreditar', async () => {
 		const data = getFixture();
-		const eligibility = await getCorrelativeEligibilityForSubjects(
-			data.studentId, data.careerId, [data.thirdAllowedId]
-		);
+		const eligibility = await getCorrelativeEligibilityForSubjects(data.studentId, data.careerId, [
+			data.thirdAllowedId
+		]);
 		expect(eligibility.get(data.thirdAllowedId)?.canEnroll).toBe(true);
 		expect(eligibility.get(data.thirdAllowedId)?.canApprove).toBe(false);
 
 		const saved = await saveManualTrajectoryStates({
-			studentId: data.studentId, yearLevel: 3, userId: data.userId,
+			studentId: data.studentId,
+			yearLevel: 3,
+			userId: data.userId,
 			changes: [{ subjectId: data.thirdAllowedId, status: 'TAKING' }]
 		});
 		expect(saved.updated).toBe(1);
@@ -351,39 +391,61 @@ describe.skipIf(!enabled)('Trayectoria académica: integración con PostgreSQL a
 		});
 		expect(status?.manualTrajectoryState).toBe('TAKING');
 		expect(status?.approved).toBe(false);
-		expect((await prisma.student.findUnique({ where: { id: data.studentId } }))?.currentYear).toBe(2);
-		expect(await prisma.auditLog.count({
-			where: { entityType: 'STUDENT_ACADEMIC_TRAJECTORY', entityId: data.studentId }
-		})).toBe(1);
+		expect((await prisma.student.findUnique({ where: { id: data.studentId } }))?.currentYear).toBe(
+			2
+		);
+		expect(
+			await prisma.auditLog.count({
+				where: { entityType: 'STUDENT_ACADEMIC_TRAJECTORY', entityId: data.studentId }
+			})
+		).toBe(1);
 	});
 
 	it('rechaza acreditar hasta aprobar la correlativa APROBADO_APROBAR', async () => {
 		const data = getFixture();
-		await expect(saveManualTrajectoryStates({
-			studentId: data.studentId, yearLevel: 3, userId: data.userId,
-			changes: [{ subjectId: data.thirdAllowedId, status: 'APPROVED' }]
-		})).rejects.toMatchObject({ status: 409 });
+		await expect(
+			saveManualTrajectoryStates({
+				studentId: data.studentId,
+				yearLevel: 3,
+				userId: data.userId,
+				changes: [{ subjectId: data.thirdAllowedId, status: 'APPROVED' }]
+			})
+		).rejects.toMatchObject({ status: 409 });
 
-		expect(await prisma.subjectAccreditation.findUnique({
-			where: { studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdAllowedId } }
-		})).toBeNull();
+		expect(
+			await prisma.subjectAccreditation.findUnique({
+				where: {
+					studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdAllowedId }
+				}
+			})
+		).toBeNull();
 
 		await prisma.studentSubjectStatus.create({
 			data: {
-				studentId: data.studentId, subjectId: data.firstRequiredId,
-				approved: true, regularityStatus: 'REGULAR',
+				studentId: data.studentId,
+				subjectId: data.firstRequiredId,
+				approved: true,
+				regularityStatus: 'REGULAR',
 				academicStatus: AcademicStatus.APROBADO
 			}
 		});
 
 		const saved = await saveManualTrajectoryStates({
-			studentId: data.studentId, yearLevel: 3, userId: data.userId,
+			studentId: data.studentId,
+			yearLevel: 3,
+			userId: data.userId,
 			changes: [{ subjectId: data.thirdAllowedId, status: 'APPROVED' }]
 		});
 		expect(saved.updated).toBe(1);
-		expect(await prisma.subjectAccreditation.findUnique({
-			where: { studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdAllowedId } }
-		})).toMatchObject({ type: 'UNSPECIFIED', source: 'MANUAL' });
-		expect((await prisma.student.findUnique({ where: { id: data.studentId } }))?.currentYear).toBe(2);
+		expect(
+			await prisma.subjectAccreditation.findUnique({
+				where: {
+					studentId_subjectId: { studentId: data.studentId, subjectId: data.thirdAllowedId }
+				}
+			})
+		).toMatchObject({ type: 'UNSPECIFIED', source: 'MANUAL' });
+		expect((await prisma.student.findUnique({ where: { id: data.studentId } }))?.currentYear).toBe(
+			2
+		);
 	});
 });

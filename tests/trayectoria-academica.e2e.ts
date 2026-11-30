@@ -22,7 +22,10 @@ for (const viewport of viewports) {
 		test('muestra tercer año sin cambiar el año administrativo ni aprobar el año en bloque', async ({
 			page
 		}) => {
-			test.skip(!studentId || !authStatePath, 'Requiere alumno de 2.º año y sesión local de Preceptoría');
+			test.skip(
+				!studentId || !authStatePath,
+				'Requiere alumno de 2.º año y sesión local de Preceptoría'
+			);
 
 			await page.goto(`http://localhost:4173/alumnos/${studentId}/trayectoria`);
 

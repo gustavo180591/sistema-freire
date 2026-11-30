@@ -33,7 +33,11 @@ function f() {
 }
 function registration(studentId: string, subjectId: string, commissionId: string, userId: string) {
 	return {
-		studentId, subjectId, commissionId, userId, academicTermId: f().termId
+		studentId,
+		subjectId,
+		commissionId,
+		userId,
+		academicTermId: f().termId
 	};
 }
 
@@ -48,13 +52,17 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 			prisma.user.create({
 				data: {
 					email: `enrollment-${tag}@example.test`,
-					firstName: 'Alumno', lastName: 'Principal', passwordHash: 'sin-acceso'
+					firstName: 'Alumno',
+					lastName: 'Principal',
+					passwordHash: 'sin-acceso'
 				}
 			}),
 			prisma.user.create({
 				data: {
 					email: `enrollment-comp-${tag}@example.test`,
-					firstName: 'Alumno', lastName: 'Competidor', passwordHash: 'sin-acceso'
+					firstName: 'Alumno',
+					lastName: 'Competidor',
+					passwordHash: 'sin-acceso'
 				}
 			})
 		]);
@@ -64,19 +72,25 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 		});
 		const currentPlan = await prisma.studyPlan.create({
 			data: {
-				careerId: career.id, name: 'Plan del alumno', version: `CURRENT-${tag}`,
+				careerId: career.id,
+				name: 'Plan del alumno',
+				version: `CURRENT-${tag}`,
 				isDefault: true
 			}
 		});
 		const otherPlan = await prisma.studyPlan.create({
 			data: {
-				careerId: career.id, name: 'Plan histórico', version: `OTHER-${tag}`
+				careerId: career.id,
+				name: 'Plan histórico',
+				version: `OTHER-${tag}`
 			}
 		});
 		const term = await prisma.academicTerm.create({
 			data: {
-				code: `ENR-TERM-${tag}`, name: 'Período de prueba',
-				year: 2026, termType: 'ANUAL',
+				code: `ENR-TERM-${tag}`,
+				name: 'Período de prueba',
+				year: 2026,
+				termType: 'ANUAL',
 				startDate: new Date('2026-03-01T00:00:00Z'),
 				endDate: new Date('2026-12-31T23:59:59Z'),
 				active: true
@@ -95,25 +109,57 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 			});
 		}
 
-		const [first, secondRegular, secondExpired, allowed, blocked, offPlan, full, expired,
-		auditRollback, race] = await Promise.all([
-			subject('FIRST', 1), subject('REGULAR', 2), subject('EXPIRED2', 2),
-			subject('ALLOWED3', 3), subject('BLOCKED3', 3), subject('OLD3', 3),
-			subject('FULL3', 3), subject('EXPIRED3', 3), subject('ROLLBACK3', 3),
+		const [
+			first,
+			secondRegular,
+			secondExpired,
+			allowed,
+			blocked,
+			offPlan,
+			full,
+			expired,
+			auditRollback,
+			race
+		] = await Promise.all([
+			subject('FIRST', 1),
+			subject('REGULAR', 2),
+			subject('EXPIRED2', 2),
+			subject('ALLOWED3', 3),
+			subject('BLOCKED3', 3),
+			subject('OLD3', 3),
+			subject('FULL3', 3),
+			subject('EXPIRED3', 3),
+			subject('ROLLBACK3', 3),
 			subject('RACE3', 3)
 		]);
-		const allSubjects = [first, secondRegular, secondExpired, allowed, blocked, offPlan,
-			full, expired, auditRollback, race];
+		const allSubjects = [
+			first,
+			secondRegular,
+			secondExpired,
+			allowed,
+			blocked,
+			offPlan,
+			full,
+			expired,
+			auditRollback,
+			race
+		];
 
 		await prisma.careerSubject.createMany({
 			data: allSubjects.map((item) => ({
-				careerId: career.id, subjectId: item.id, yearLevel: item.yearLevel
+				careerId: career.id,
+				subjectId: item.id,
+				yearLevel: item.yearLevel
 			}))
 		});
 		await prisma.planSubject.createMany({
-			data: allSubjects.filter((item) => item.id !== offPlan.id).map((item, i) => ({
-				planId: currentPlan.id, subjectId: item.id, sortOrder: i
-			}))
+			data: allSubjects
+				.filter((item) => item.id !== offPlan.id)
+				.map((item, i) => ({
+					planId: currentPlan.id,
+					subjectId: item.id,
+					sortOrder: i
+				}))
 		});
 		await prisma.planSubject.create({
 			data: { planId: otherPlan.id, subjectId: offPlan.id, sortOrder: 0 }
@@ -122,22 +168,32 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 		const [student, student2] = await Promise.all([
 			prisma.student.create({
 				data: {
-					userId: user.id, dni: `E1-${tag}`, firstName: 'Alumno', lastName: 'Principal',
-					careerId: career.id, studyPlanId: currentPlan.id, currentYear: 2
+					userId: user.id,
+					dni: `E1-${tag}`,
+					firstName: 'Alumno',
+					lastName: 'Principal',
+					careerId: career.id,
+					studyPlanId: currentPlan.id,
+					currentYear: 2
 				}
 			}),
 			prisma.student.create({
 				data: {
-					userId: competitor.id, dni: `E2-${tag}`,
-					firstName: 'Alumno', lastName: 'Competidor',
-					careerId: career.id, studyPlanId: currentPlan.id, currentYear: 2
+					userId: competitor.id,
+					dni: `E2-${tag}`,
+					firstName: 'Alumno',
+					lastName: 'Competidor',
+					careerId: career.id,
+					studyPlanId: currentPlan.id,
+					currentYear: 2
 				}
 			})
 		]);
 
 		await prisma.studentSubjectStatus.create({
 			data: {
-				studentId: student.id, subjectId: secondRegular.id,
+				studentId: student.id,
+				subjectId: secondRegular.id,
 				regularityStatus: 'REGULAR',
 				courseStatus: CourseStatus.PASSED_COURSE,
 				academicStatus: AcademicStatus.REGULAR
@@ -147,19 +203,27 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 		await prisma.subjectCorrelative.createMany({
 			data: [
 				{
-					careerId: career.id, subjectId: allowed.id, requiredSubjectId: secondRegular.id,
+					careerId: career.id,
+					subjectId: allowed.id,
+					requiredSubjectId: secondRegular.id,
 					correlativeType: CorrelativeType.REGULAR
 				},
 				{
-					careerId: career.id, subjectId: allowed.id, requiredSubjectId: first.id,
+					careerId: career.id,
+					subjectId: allowed.id,
+					requiredSubjectId: first.id,
 					correlativeType: CorrelativeType.APROBADO_APROBAR
 				},
 				{
-					careerId: career.id, subjectId: blocked.id, requiredSubjectId: first.id,
+					careerId: career.id,
+					subjectId: blocked.id,
+					requiredSubjectId: first.id,
 					correlativeType: CorrelativeType.APROBADO
 				},
 				{
-					careerId: career.id, subjectId: expired.id, requiredSubjectId: secondExpired.id,
+					careerId: career.id,
+					subjectId: expired.id,
+					requiredSubjectId: secondExpired.id,
 					correlativeType: CorrelativeType.REGULAR
 				}
 			]
@@ -167,8 +231,11 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 
 		const historical = await prisma.subjectEnrollment.create({
 			data: {
-				studentId: student.id, subjectId: secondExpired.id, careerId: career.id,
-				studyPlanId: currentPlan.id, academicYear: 2024,
+				studentId: student.id,
+				subjectId: secondExpired.id,
+				careerId: career.id,
+				studyPlanId: currentPlan.id,
+				academicYear: 2024,
 				courseResult: {
 					create: {
 						courseStatus: CourseStatus.PASSED_COURSE,
@@ -185,7 +252,8 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 			const c = await prisma.subjectCommission.create({
 				data: {
 					code: `ENR-${tag}-C-${item.code.split('-').at(-1)}`,
-					subjectId: item.id, careerId: career.id,
+					subjectId: item.id,
+					careerId: career.id,
 					studyPlanId: item.id === offPlan.id ? otherPlan.id : currentPlan.id,
 					academicTermId: term.id,
 					maxCapacity: item.id === full.id ? 0 : 1
@@ -195,13 +263,19 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 		}
 
 		fixture = {
-			careerId: career.id, planIds: [currentPlan.id, otherPlan.id],
-			termId: term.id, studentIds: [student.id, student2.id],
+			careerId: career.id,
+			planIds: [currentPlan.id, otherPlan.id],
+			termId: term.id,
+			studentIds: [student.id, student2.id],
 			userIds: [user.id, competitor.id],
 			subjectIds: allSubjects.map((item) => item.id),
 			commissions,
-			allowedId: allowed.id, blockedId: blocked.id, offPlanId: offPlan.id,
-			fullId: full.id, expiredId: expired.id, auditRollbackId: auditRollback.id,
+			allowedId: allowed.id,
+			blockedId: blocked.id,
+			offPlanId: offPlan.id,
+			fullId: full.id,
+			expiredId: expired.id,
+			auditRollbackId: auditRollback.id,
 			raceId: race.id
 		};
 	}, 30000);
@@ -260,57 +334,91 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 	it('rechaza correlativas pendientes y materias fuera de plan sin ocupar cupos', async () => {
 		const d = f();
 		for (const subjectId of [d.blockedId, d.offPlanId, d.expiredId]) {
-			await expect(enrollStudentInSubject(
-				registration(d.studentIds[0], subjectId, d.commissions[subjectId], d.userIds[0])
-			)).rejects.toMatchObject({ status: 409 });
-			expect(await prisma.subjectEnrollment.count({
-				where: { studentId: d.studentIds[0], subjectId }
-			})).toBe(0);
-			expect((await prisma.subjectCommission.findUnique({
-				where: { id: d.commissions[subjectId] }
-			}))?.currentEnrolled).toBe(0);
+			await expect(
+				enrollStudentInSubject(
+					registration(d.studentIds[0], subjectId, d.commissions[subjectId], d.userIds[0])
+				)
+			).rejects.toMatchObject({ status: 409 });
+			expect(
+				await prisma.subjectEnrollment.count({
+					where: { studentId: d.studentIds[0], subjectId }
+				})
+			).toBe(0);
+			expect(
+				(
+					await prisma.subjectCommission.findUnique({
+						where: { id: d.commissions[subjectId] }
+					})
+				)?.currentEnrolled
+			).toBe(0);
 		}
 	});
 
 	it('rechaza comisión sin cupos y comisión de otra materia', async () => {
 		const d = f();
-		await expect(enrollStudentInSubject(
-			registration(d.studentIds[0], d.fullId, d.commissions[d.fullId], d.userIds[0])
-		)).rejects.toMatchObject({ status: 409 });
-		await expect(enrollStudentInSubject(
-			registration(d.studentIds[0], d.allowedId, d.commissions[d.blockedId], d.userIds[0])
-		)).rejects.toMatchObject({ status: 409 });
+		await expect(
+			enrollStudentInSubject(
+				registration(d.studentIds[0], d.fullId, d.commissions[d.fullId], d.userIds[0])
+			)
+		).rejects.toMatchObject({ status: 409 });
+		await expect(
+			enrollStudentInSubject(
+				registration(d.studentIds[0], d.allowedId, d.commissions[d.blockedId], d.userIds[0])
+			)
+		).rejects.toMatchObject({ status: 409 });
 
-		expect(await prisma.subjectEnrollment.count({
-			where: { studentId: d.studentIds[0], subjectId: d.allowedId }
-		})).toBe(0);
+		expect(
+			await prisma.subjectEnrollment.count({
+				where: { studentId: d.studentIds[0], subjectId: d.allowedId }
+			})
+		).toBe(0);
 	});
 
 	it('revierte cupo, inscripción y estado si falla la auditoría', async () => {
 		const d = f();
-		await expect(enrollStudentInSubject(
-			registration(d.studentIds[0], d.auditRollbackId,
-				d.commissions[d.auditRollbackId], randomUUID())
-		)).rejects.toThrow();
+		await expect(
+			enrollStudentInSubject(
+				registration(
+					d.studentIds[0],
+					d.auditRollbackId,
+					d.commissions[d.auditRollbackId],
+					randomUUID()
+				)
+			)
+		).rejects.toThrow();
 
-		expect(await prisma.subjectEnrollment.count({
-			where: { studentId: d.studentIds[0], subjectId: d.auditRollbackId }
-		})).toBe(0);
-		expect(await prisma.studentSubjectStatus.findUnique({
-			where: {
-				studentId_subjectId: {
-					studentId: d.studentIds[0], subjectId: d.auditRollbackId
+		expect(
+			await prisma.subjectEnrollment.count({
+				where: { studentId: d.studentIds[0], subjectId: d.auditRollbackId }
+			})
+		).toBe(0);
+		expect(
+			await prisma.studentSubjectStatus.findUnique({
+				where: {
+					studentId_subjectId: {
+						studentId: d.studentIds[0],
+						subjectId: d.auditRollbackId
+					}
 				}
-			}
-		})).toBeNull();
-		expect((await prisma.subjectCommission.findUnique({
-			where: { id: d.commissions[d.auditRollbackId] }
-		}))?.currentEnrolled).toBe(0);
+			})
+		).toBeNull();
+		expect(
+			(
+				await prisma.subjectCommission.findUnique({
+					where: { id: d.commissions[d.auditRollbackId] }
+				})
+			)?.currentEnrolled
+		).toBe(0);
 	});
 
 	it('inscribe tercero de forma real sin modificar año, y bloquea el duplicado', async () => {
 		const d = f();
-		const input = registration(d.studentIds[0], d.allowedId, d.commissions[d.allowedId], d.userIds[0]);
+		const input = registration(
+			d.studentIds[0],
+			d.allowedId,
+			d.commissions[d.allowedId],
+			d.userIds[0]
+		);
 
 		const result = await enrollStudentInSubject(input);
 		const enrollment = await prisma.subjectEnrollment.findUnique({
@@ -318,32 +426,55 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 		});
 
 		expect(enrollment).toMatchObject({
-			studentId: d.studentIds[0], subjectId: d.allowedId,
-			studyPlanId: d.planIds[0], academicTermId: d.termId,
-			commissionId: d.commissions[d.allowedId], status: 'ACTIVE'
+			studentId: d.studentIds[0],
+			subjectId: d.allowedId,
+			studyPlanId: d.planIds[0],
+			academicTermId: d.termId,
+			commissionId: d.commissions[d.allowedId],
+			status: 'ACTIVE'
 		});
-		expect((await prisma.student.findUnique({
-			where: { id: d.studentIds[0] }
-		}))?.currentYear).toBe(2);
-		expect((await prisma.studentSubjectStatus.findUnique({
-			where: {
-				studentId_subjectId: { studentId: d.studentIds[0], subjectId: d.allowedId }
-			}
-		}))?.approved).toBe(false);
-		expect((await prisma.subjectCommission.findUnique({
-			where: { id: d.commissions[d.allowedId] }
-		}))?.currentEnrolled).toBe(1);
-		expect(await prisma.auditLog.count({
-			where: { entityType: 'SubjectEnrollment', entityId: result.enrollmentId }
-		})).toBe(1);
+		expect(
+			(
+				await prisma.student.findUnique({
+					where: { id: d.studentIds[0] }
+				})
+			)?.currentYear
+		).toBe(2);
+		expect(
+			(
+				await prisma.studentSubjectStatus.findUnique({
+					where: {
+						studentId_subjectId: { studentId: d.studentIds[0], subjectId: d.allowedId }
+					}
+				})
+			)?.approved
+		).toBe(false);
+		expect(
+			(
+				await prisma.subjectCommission.findUnique({
+					where: { id: d.commissions[d.allowedId] }
+				})
+			)?.currentEnrolled
+		).toBe(1);
+		expect(
+			await prisma.auditLog.count({
+				where: { entityType: 'SubjectEnrollment', entityId: result.enrollmentId }
+			})
+		).toBe(1);
 
 		await expect(enrollStudentInSubject(input)).rejects.toMatchObject({ status: 409 });
-		expect(await prisma.subjectEnrollment.count({
-			where: { studentId: d.studentIds[0], subjectId: d.allowedId }
-		})).toBe(1);
-		expect((await prisma.subjectCommission.findUnique({
-			where: { id: d.commissions[d.allowedId] }
-		}))?.currentEnrolled).toBe(1);
+		expect(
+			await prisma.subjectEnrollment.count({
+				where: { studentId: d.studentIds[0], subjectId: d.allowedId }
+			})
+		).toBe(1);
+		expect(
+			(
+				await prisma.subjectCommission.findUnique({
+					where: { id: d.commissions[d.allowedId] }
+				})
+			)?.currentEnrolled
+		).toBe(1);
 	});
 
 	it('dos alumnos que compiten por un último cupo nunca generan sobrecupo', async () => {
@@ -354,11 +485,17 @@ describe.skipIf(!enabled)('Inscripción real: plan, correlativas, cupos y atomic
 		];
 		const outcomes = await Promise.allSettled(requests.map(enrollStudentInSubject));
 		expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-		expect((await prisma.subjectCommission.findUnique({
-			where: { id: d.commissions[d.raceId] }
-		}))?.currentEnrolled).toBe(1);
-		expect(await prisma.subjectEnrollment.count({
-			where: { subjectId: d.raceId }
-		})).toBe(1);
+		expect(
+			(
+				await prisma.subjectCommission.findUnique({
+					where: { id: d.commissions[d.raceId] }
+				})
+			)?.currentEnrolled
+		).toBe(1);
+		expect(
+			await prisma.subjectEnrollment.count({
+				where: { subjectId: d.raceId }
+			})
+		).toBe(1);
 	}, 15000);
 });

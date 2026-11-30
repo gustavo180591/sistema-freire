@@ -1,11 +1,12 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types';
 	import { enhance } from '$app/forms';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	let selectedSubjects = $state<Set<string>>(new Set());
-	let selectedCommissions = $state<Map<string, string>>(new Map());
+	const selectedSubjects = new SvelteSet<string>();
+	const selectedCommissions = new SvelteMap<string, string>();
 	let showConfirmation = $state(false);
 	let showFeedback = $state(false);
 	let submitting = $state(false);
@@ -13,24 +14,16 @@
 	type AvailableSubject = PageData['subjects'][number];
 
 	const toggleSubject = (subjectId: string) => {
-		const newSet = new Set(selectedSubjects);
-		const newCommissions = new Map(selectedCommissions);
-
-		if (newSet.has(subjectId)) {
-			newSet.delete(subjectId);
-			newCommissions.delete(subjectId);
+		if (selectedSubjects.has(subjectId)) {
+			selectedSubjects.delete(subjectId);
+			selectedCommissions.delete(subjectId);
 		} else {
-			newSet.add(subjectId);
+			selectedSubjects.add(subjectId);
 		}
-
-		selectedSubjects = newSet;
-		selectedCommissions = newCommissions;
 	};
 
 	const selectCommission = (subjectId: string, commissionId: string) => {
-		const newCommissions = new Map(selectedCommissions);
-		newCommissions.set(subjectId, commissionId);
-		selectedCommissions = newCommissions;
+		selectedCommissions.set(subjectId, commissionId);
 	};
 
 	const allSelectedSubjectsHaveCommission = () => {
@@ -65,8 +58,8 @@
 		if (form) {
 			showFeedback = true;
 			if (form.success) {
-				selectedSubjects = new Set();
-				selectedCommissions = new Map();
+				selectedSubjects.clear();
+				selectedCommissions.clear();
 			}
 		}
 	});
@@ -87,8 +80,8 @@
 					{data.student.fullName} · {data.student.career} · Año {data.student.currentYear}
 				</p>
 				<p class="mt-2 max-w-2xl text-sm text-slate-400">
-					Podés inscribirte a materias de años superiores si cumplís las correlatividades.
-					La inscripción reserva un cupo en una comisión, pero no cambia tu año administrativo.
+					Podés inscribirte a materias de años superiores si cumplís las correlatividades. La
+					inscripción reserva un cupo en una comisión, pero no cambia tu año administrativo.
 				</p>
 				{#if data.activeTerm}
 					<div
@@ -115,7 +108,11 @@
 
 	<!-- Success Message -->
 	{#if showFeedback && form}
-		<div class="rounded-2xl border p-6 {form.success ? 'border-emerald-800 bg-emerald-950/30' : 'border-amber-800 bg-amber-950/30'}">
+		<div
+			class="rounded-2xl border p-6 {form.success
+				? 'border-emerald-800 bg-emerald-950/30'
+				: 'border-amber-800 bg-amber-950/30'}"
+		>
 			<div class="flex items-center gap-3">
 				<div class="rounded-full bg-emerald-500/20 p-2">
 					<svg
@@ -153,7 +150,7 @@
 			</div>
 			{#if form.errorDetails && form.errorDetails.length > 0}
 				<div class="mt-4 space-y-2">
-					{#each form.errorDetails as error}
+					{#each form.errorDetails as error (error.subjectId)}
 						<div class="rounded-lg bg-red-950/30 p-3 text-sm text-red-400">
 							{error.reason}
 						</div>
@@ -178,7 +175,7 @@
 		</div>
 	{:else}
 		<div class="space-y-4">
-			{#each data.subjects as subject}
+			{#each data.subjects as subject (subject.subject.id)}
 				{@const status = getEnrollmentStatus(subject)}
 				{@const canSelect = canEnroll(subject)}
 				<div
@@ -218,7 +215,7 @@
 								<div class="mt-4 space-y-2">
 									<p class="text-sm font-medium text-slate-300">Seleccioná una comisión:</p>
 									<div class="grid gap-2 md:grid-cols-2">
-										{#each subject.commissions as commission}
+										{#each subject.commissions as commission (commission.id)}
 											{@const isSelected =
 												selectedCommissions.get(subject.subject.id) === commission.id}
 											<button
@@ -287,7 +284,8 @@
 								}
 							};
 						}}
-						{#each selectedSubjects as subjectId}
+					>
+						{#each selectedSubjects as subjectId (subjectId)}
 							<input type="hidden" name="subjectIds" value={subjectId} />
 							<input
 								type="hidden"
@@ -320,7 +318,7 @@
 						: ''}.
 				</p>
 				<div class="mt-4 space-y-2">
-					{#each data.subjects.filter((s) => selectedSubjects.has(s.subject.id)) as subject}
+					{#each data.subjects.filter( (s) => selectedSubjects.has(s.subject.id) ) as subject (subject.subject.id)}
 						<div class="flex items-center justify-between rounded-lg bg-slate-950 p-3">
 							<p class="font-medium">{subject.subject.name}</p>
 							{#if selectedCommissions.get(subject.subject.id)}

@@ -13,10 +13,7 @@ type CurriculumDb = Pick<
  * Los planes antiguos sin PlanSubject conservan el catálogo de CareerSubject.
  * Si existe un plan configurado, solo sus materias son elegibles.
  */
-export async function getStudentEnrollmentCurriculum(
-	studentId: string,
-	db: CurriculumDb = prisma
-) {
+export async function getStudentEnrollmentCurriculum(studentId: string, db: CurriculumDb = prisma) {
 	const student = await db.student.findUnique({
 		where: { id: studentId },
 		select: {
@@ -66,15 +63,16 @@ export async function getStudentEnrollmentCurriculum(
 
 	const careerYear = new Map(careerSubjects.map((item) => [item.subjectId, item.yearLevel]));
 
-	const subjects = configuredSubjects.length > 0
-		? configuredSubjects.map((item) => ({
-			subject: item.subject,
-			yearLevel: careerYear.get(item.subject.id) ?? item.subject.yearLevel
-		}))
-		: careerSubjects.map((item) => ({
-			subject: item.subject,
-			yearLevel: item.yearLevel
-		}));
+	const subjects =
+		configuredSubjects.length > 0
+			? configuredSubjects.map((item) => ({
+					subject: item.subject,
+					yearLevel: careerYear.get(item.subject.id) ?? item.subject.yearLevel
+				}))
+			: careerSubjects.map((item) => ({
+					subject: item.subject,
+					yearLevel: item.yearLevel
+				}));
 
 	return {
 		student,

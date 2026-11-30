@@ -1,9 +1,4 @@
-import {
-	AuditAction,
-	EnrollmentStatus,
-	Prisma,
-	StudentStatus
-} from '@prisma/client';
+import { AuditAction, EnrollmentStatus, Prisma, StudentStatus } from '@prisma/client';
 import { prisma } from '$lib/server/db/prisma';
 import { auditLog } from '$lib/server/audit';
 import { getCorrelativeEligibilityForSubjects } from './correlative-eligibility';
@@ -75,8 +70,8 @@ export async function enrollStudentInSubject(input: EnrollStudentInput) {
 				}
 
 				const term = await tx.academicTerm.findUnique({
-				where: { id: input.academicTermId },
-				select: { id: true, active: true, locationId: true }
+					where: { id: input.academicTermId },
+					select: { id: true, active: true, locationId: true }
 				});
 
 				if (!term?.active) {
@@ -91,7 +86,7 @@ export async function enrollStudentInSubject(input: EnrollStudentInput) {
 				}
 
 				const eligibility = (
-				await getCorrelativeEligibilityForSubjects(
+					await getCorrelativeEligibilityForSubjects(
 						student.id,
 						student.careerId,
 						[input.subjectId],
@@ -109,46 +104,54 @@ export async function enrollStudentInSubject(input: EnrollStudentInput) {
 					);
 				}
 
-				const [existingEnrollment, existingStatus, accreditation, commission] =
-					await Promise.all([
-						tx.subjectEnrollment.findFirst({
-							where: {
+				const [existingEnrollment, existingStatus, accreditation, commission] = await Promise.all([
+					tx.subjectEnrollment.findFirst({
+						where: {
+							studentId: student.id,
+							subjectId: input.subjectId,
+							academicTermId: term.id
+						},
+						select: { id: true }
+					}),
+					tx.studentSubjectStatus.findUnique({
+						where: {
+							studentId_subjectId: {
 								studentId: student.id,
-								subjectId: input.subjectId,
-								academicTermId: term.id
-							},
-							select: { id: true }
-						}),
-						tx.studentSubjectStatus.findUnique({
-							where: {
-								studentId_subjectId: {
-									studentId: student.id,
-									subjectId: input.subjectId
-								}
-							},
-							select: { approved: true, promoted: true }
-						}),
-						tx.subjectAccreditation.findUnique({
-							where: {
-								studentId_subjectId: {
-									studentId: student.id,
-									subjectId: input.subjectId
-								}
-							},
-							select: { id: true }
-						}),
-						tx.subjectCommission.findUnique({
-							where: { id: input.commissionId },
-							select: {
-								id: true, active: true, subjectId: true, careerId: true,
-								studyPlanId: true, locationId: true, academicTermId: true,
-								currentEnrolled: true, maxCapacity: true
+								subjectId: input.subjectId
 							}
-						})
-					]);
+						},
+						select: { approved: true, promoted: true }
+					}),
+					tx.subjectAccreditation.findUnique({
+						where: {
+							studentId_subjectId: {
+								studentId: student.id,
+								subjectId: input.subjectId
+							}
+						},
+						select: { id: true }
+					}),
+					tx.subjectCommission.findUnique({
+						where: { id: input.commissionId },
+						select: {
+							id: true,
+							active: true,
+							subjectId: true,
+							careerId: true,
+							studyPlanId: true,
+							locationId: true,
+							academicTermId: true,
+							currentEnrolled: true,
+							maxCapacity: true
+						}
+					})
+				]);
 
 				if (existingEnrollment) {
-					throw new StudentSubjectEnrollmentError(409, 'Ya existe una inscripción a esta materia en el período');
+					throw new StudentSubjectEnrollmentError(
+						409,
+						'Ya existe una inscripción a esta materia en el período'
+					);
 				}
 
 				if (existingStatus?.approved || existingStatus?.promoted || accreditation) {

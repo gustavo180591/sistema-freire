@@ -23,8 +23,12 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const studentWithRelations = await prisma.student.findUnique({
 		where: { id: student.id },
 		select: {
-			id: true, firstName: true, lastName: true, careerId: true,
-			currentYear: true, locationId: true,
+			id: true,
+			firstName: true,
+			lastName: true,
+			careerId: true,
+			currentYear: true,
+			locationId: true,
 			career: { select: { name: true } }
 		}
 	});
@@ -66,21 +70,35 @@ export const load: PageServerLoad = async ({ locals }) => {
 		...subjectAccreditations.map((accreditation) => accreditation.subjectId)
 	]);
 
-	const commissions = curriculum && activeTerm && availableSubjects.length > 0
-		? await prisma.subjectCommission.findMany({
-				where: {
-					active: true,
-					academicTermId: activeTerm.id,
-					subjectId: { in: availableSubjects.map((item) => item.subject.id) },
-					AND: [
-						{ OR: [{ careerId: null }, { careerId: studentWithRelations.careerId }] },
-						{ OR: [{ studyPlanId: null }, { studyPlanId: curriculum.studyPlanId }] },
-						{ OR: [{ locationId: null }, { locationId: studentWithRelations.locationId }] }
-					]
-				},
-				include: { teacher: true, location: true }
-			})
-		: [];
+	const commissions =
+		curriculum && activeTerm && availableSubjects.length > 0
+			? await prisma.subjectCommission.findMany({
+					where: {
+						active: true,
+						academicTermId: activeTerm.id,
+						subjectId: { in: availableSubjects.map((item) => item.subject.id) },
+						AND: [
+							{ OR: [{ careerId: null }, { careerId: studentWithRelations.careerId }] },
+							{ OR: [{ studyPlanId: null }, { studyPlanId: curriculum.studyPlanId }] },
+							{ OR: [{ locationId: null }, { locationId: studentWithRelations.locationId }] }
+						]
+					},
+					select: {
+						id: true,
+						subjectId: true,
+						code: true,
+						currentEnrolled: true,
+						maxCapacity: true,
+						schedule: true,
+						teacher: {
+							select: {
+								firstName: true,
+								lastName: true
+							}
+						}
+					}
+				})
+			: [];
 
 	const commissionsBySubject = new Map<string, typeof commissions>();
 	for (const commission of commissions) {
@@ -97,11 +115,16 @@ export const load: PageServerLoad = async ({ locals }) => {
 			careerId: studentWithRelations.careerId,
 			currentYear: studentWithRelations.currentYear
 		},
-		activeTerm,
+		activeTerm: activeTerm ? { id: activeTerm.id, name: activeTerm.name } : null,
 		subjects: availableSubjects.map((item) => {
 			const subjectCommissions = commissionsBySubject.get(item.subject.id) ?? [];
 			return {
-				...item,
+				subject: {
+					id: item.subject.id,
+					code: item.subject.code,
+					name: item.subject.name
+				},
+				yearLevel: item.yearLevel,
 				isEnrolled: enrolledSubjectIds.has(item.subject.id),
 				isApproved: approvedSubjectIds.has(item.subject.id),
 				commissions: subjectCommissions,
@@ -188,9 +211,10 @@ export const actions: Actions = {
 				}
 				errors.push({
 					subjectId,
-					reason: cause instanceof StudentSubjectEnrollmentError
-						? cause.message
-						: 'No se pudo completar la inscripción; no se realizaron cambios para esta materia'
+					reason:
+						cause instanceof StudentSubjectEnrollmentError
+							? cause.message
+							: 'No se pudo completar la inscripción; no se realizaron cambios para esta materia'
 				});
 			}
 		}

@@ -1,6 +1,11 @@
-import { CorrelativeType } from '@prisma/client';
+import { CorrelativeType, type Prisma } from '@prisma/client';
 import { prisma } from '$lib/server/db/prisma';
 import type { SubjectCorrelativeEligibility } from '$lib/types/academic-trajectory';
+
+type CorrelativeDb = Pick<
+	Prisma.TransactionClient,
+	'subjectCorrelative' | 'studentSubjectStatus' | 'subjectAccreditation' | 'subjectEnrollment'
+>;
 
 interface CorrelativeRequirement {
 	subjectId: string;
@@ -100,13 +105,14 @@ export function evaluateCorrelativeEligibility(
 export async function getCorrelativeEligibilityForSubjects(
 	studentId: string,
 	careerId: string | undefined,
-	subjectIds: readonly string[]
+	subjectIds: readonly string[],
+	db: CorrelativeDb = prisma
 ): Promise<Map<string, SubjectCorrelativeEligibility>> {
 	const ids = [...new Set(subjectIds.filter(Boolean))];
 
 	if (ids.length === 0) return new Map();
 
-	const correlatives = await prisma.subjectCorrelative.findMany({
+	const correlatives = await db.subjectCorrelative.findMany({
 		where: {
 			subjectId: { in: ids },
 			isActive: true,
@@ -127,15 +133,15 @@ export async function getCorrelativeEligibilityForSubjects(
 	}
 
 	const [statuses, accreditations, enrollmentsWithResult] = await Promise.all([
-		prisma.studentSubjectStatus.findMany({
+		db.studentSubjectStatus.findMany({
 			where: { studentId, subjectId: { in: requiredIds } },
 			select: { subjectId: true, approved: true, regularityStatus: true }
 		}),
-		prisma.subjectAccreditation.findMany({
+		db.subjectAccreditation.findMany({
 			where: { studentId, subjectId: { in: requiredIds } },
 			select: { subjectId: true }
 		}),
-		prisma.subjectEnrollment.findMany({
+		db.subjectEnrollment.findMany({
 			where: {
 				studentId,
 				subjectId: { in: requiredIds },

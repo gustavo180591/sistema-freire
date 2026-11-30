@@ -258,6 +258,94 @@ test.describe('Inscripción efectiva de materias superiores', () => {
 	});
 
 	for (const [index, viewport] of viewports.entries()) {
+		test(`${viewport.name}: rechaza una comisión inválida sin reservar cupo`, async ({
+			browser
+		}) => {
+			const fixture = fixtures[index];
+			expect(fixture).toBeDefined();
+
+			const context = await browser.newContext({
+				viewport: {
+					width: viewport.width,
+					height: viewport.height
+				}
+			});
+
+			try {
+				await context.addCookies([
+					{
+						name: 'session',
+						value: fixture.sessionToken,
+						url: 'http://localhost:4173',
+						httpOnly: true,
+						sameSite: 'Lax'
+					}
+				]);
+
+				const page = await context.newPage();
+
+				await page.goto('http://localhost:4173/alumno/inscripciones/materias');
+
+				const materia = page.getByRole('heading', {
+					name: fixture.subjectName
+				});
+
+				await expect(materia).toBeVisible();
+
+				await materia.locator('xpath=../..').getByRole('checkbox').check();
+
+				await page
+					.getByRole('button', {
+						name: new RegExp(fixture.commissionCode)
+					})
+					.click();
+
+				await page.getByRole('button', { name: 'Confirmar Inscripción' }).click();
+
+				await expect(page.getByRole('heading', { name: 'Confirmar Inscripción' })).toBeVisible();
+
+				// Simular manipulación del formulario por parte del cliente.
+				// El backend debe rechazar el ID sin modificar la base.
+				await page
+					.locator('#subject-enrollment-form input[name="commissionIds"]')
+					.evaluate((element) => {
+						if (!(element instanceof HTMLInputElement)) {
+							throw new Error('No se encontró el campo de comisión');
+						}
+						element.value = 'comision-inexistente';
+					});
+
+				await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+
+				await expect(page.getByText('No se completó la inscripción')).toBeVisible();
+
+				await expect(page.getByText(/La comisión seleccionada no corresponde/)).toBeVisible();
+
+				const inscripciones = await prisma.subjectEnrollment.count({
+					where: {
+						studentId: fixture.studentId,
+						subjectId: fixture.subjectId
+					}
+				});
+
+				expect(inscripciones).toBe(0);
+
+				const comision = await prisma.subjectCommission.findUniqueOrThrow({
+					where: { id: fixture.commissionId }
+				});
+
+				expect(comision.currentEnrolled).toBe(0);
+
+				const estudiante = await prisma.student.findUniqueOrThrow({
+					where: { id: fixture.studentId }
+				});
+
+				expect(estudiante.currentYear).toBe(2);
+			} finally {
+				await context.close();
+			}
+		});
+
 		test(`${viewport.name}: registra inscripción de tercero sin cambiar segundo`, async ({
 			browser
 		}) => {

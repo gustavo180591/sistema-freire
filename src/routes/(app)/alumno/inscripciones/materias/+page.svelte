@@ -1,53 +1,50 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types';
 	import { enhance } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	let selectedSubjects = $state<Set<string>>(new Set());
-	let selectedCommissions = $state<Map<string, string>>(new Map());
+	const selectedSubjects = new SvelteSet<string>();
+	const selectedCommissions = new SvelteMap<string, string>();
 	let showConfirmation = $state(false);
-	let showSuccess = $state(false);
+	let showFeedback = $state(false);
+	let submitting = $state(false);
+
+	type AvailableSubject = PageData['subjects'][number];
 
 	const toggleSubject = (subjectId: string) => {
-		const newSet = new Set(selectedSubjects);
-		const newCommissions = new Map(selectedCommissions);
-
-		if (newSet.has(subjectId)) {
-			newSet.delete(subjectId);
-			newCommissions.delete(subjectId);
+		if (selectedSubjects.has(subjectId)) {
+			selectedSubjects.delete(subjectId);
+			selectedCommissions.delete(subjectId);
 		} else {
-			newSet.add(subjectId);
+			selectedSubjects.add(subjectId);
 		}
-
-		selectedSubjects = newSet;
-		selectedCommissions = newCommissions;
 	};
 
 	const selectCommission = (subjectId: string, commissionId: string) => {
-		const newCommissions = new Map(selectedCommissions);
-		newCommissions.set(subjectId, commissionId);
-		selectedCommissions = newCommissions;
+		selectedCommissions.set(subjectId, commissionId);
 	};
 
 	const allSelectedSubjectsHaveCommission = () => {
 		return (
 			selectedSubjects.size > 0 &&
-			[...selectedSubjects].every((subjectId) => selectedCommissions.has(subjectId))
+			[...selectedSubjects].every((subjectId) => Boolean(selectedCommissions.get(subjectId)))
 		);
 	};
 
-	const canEnroll = (subject: any) => {
-		return !subject.isEnrolled && !subject.isApproved && subject.hasCommissions;
+	const canEnroll = (subject: AvailableSubject) => {
+		return !subject.isEnrolled && !subject.isApproved && subject.hasAvailableSeats;
 	};
 
-	const getEnrollmentStatus = (subject: any) => {
+	const getEnrollmentStatus = (subject: AvailableSubject) => {
 		if (subject.isApproved)
 			return { label: 'Aprobada', color: 'bg-emerald-950/50 text-emerald-400' };
 		if (subject.isEnrolled) return { label: 'Inscripto', color: 'bg-blue-950/50 text-blue-400' };
 		if (!subject.hasCommissions)
 			return { label: 'Sin comisiones', color: 'bg-slate-950/50 text-slate-400' };
+		if (!subject.hasAvailableSeats)
+			return { label: 'Sin cupos', color: 'bg-amber-950/50 text-amber-400' };
 		return { label: 'Disponible', color: 'bg-green-950/50 text-green-400' };
 	};
 
@@ -56,17 +53,14 @@
 		showConfirmation = true;
 	};
 
-	const handleConfirm = () => {
-		showConfirmation = false;
-	};
-
-	// Watch for form submission result
+	// El formulario informa tanto inscripciones exitosas como rechazos.
 	$effect(() => {
-		if (form?.success) {
-			showSuccess = true;
-			selectedSubjects.clear();
-			selectedCommissions.clear();
-			invalidateAll();
+		if (form) {
+			showFeedback = true;
+			if (form.success) {
+				selectedSubjects.clear();
+				selectedCommissions.clear();
+			}
 		}
 	});
 </script>
@@ -84,6 +78,10 @@
 				<h1 class="mt-2 text-3xl font-bold">Inscripción a Materias</h1>
 				<p class="mt-2 text-slate-400">
 					{data.student.fullName} · {data.student.career} · Año {data.student.currentYear}
+				</p>
+				<p class="mt-2 max-w-2xl text-sm text-slate-400">
+					Podés inscribirte a materias de años superiores si cumplís las correlatividades. La
+					inscripción reserva un cupo en una comisión, pero no cambia tu año administrativo.
 				</p>
 				{#if data.activeTerm}
 					<div
@@ -109,8 +107,12 @@
 	</div>
 
 	<!-- Success Message -->
-	{#if showSuccess && form}
-		<div class="rounded-2xl border border-emerald-800 bg-emerald-950/30 p-6">
+	{#if showFeedback && form}
+		<div
+			class="rounded-2xl border p-6 {form.success
+				? 'border-emerald-800 bg-emerald-950/30'
+				: 'border-amber-800 bg-amber-950/30'}"
+		>
 			<div class="flex items-center gap-3">
 				<div class="rounded-full bg-emerald-500/20 p-2">
 					<svg
@@ -128,16 +130,19 @@
 					</svg>
 				</div>
 				<div>
-					<p class="font-semibold text-emerald-400">Inscripción completada</p>
+					<p class="font-semibold {form.success ? 'text-emerald-400' : 'text-amber-400'}">
+						{form.success ? 'Inscripción registrada' : 'No se completó la inscripción'}
+					</p>
 					<p class="text-sm text-slate-400">
-						{form.enrolled} materia{form.enrolled !== 1 ? 's' : ''} inscripta{form.enrolled !== 1
-							? 's'
-							: ''}
-						{form.errors && form.errors > 0 ? `, ${form.errors} con errores` : ''}
+						{#if form.error}
+							{form.error}
+						{:else}
+							{form.enrolled ?? 0} materia(s) inscripta(s), {form.errors ?? 0} rechazada(s).
+						{/if}
 					</p>
 				</div>
 				<button
-					onclick={() => (showSuccess = false)}
+					onclick={() => (showFeedback = false)}
 					class="ml-auto rounded-lg border border-slate-700 px-3 py-1 text-sm text-slate-400 hover:bg-slate-800"
 				>
 					Cerrar
@@ -145,7 +150,7 @@
 			</div>
 			{#if form.errorDetails && form.errorDetails.length > 0}
 				<div class="mt-4 space-y-2">
-					{#each form.errorDetails as error}
+					{#each form.errorDetails as error (error.subjectId)}
 						<div class="rounded-lg bg-red-950/30 p-3 text-sm text-red-400">
 							{error.reason}
 						</div>
@@ -170,7 +175,7 @@
 		</div>
 	{:else}
 		<div class="space-y-4">
-			{#each data.subjects as subject}
+			{#each data.subjects as subject (subject.subject.id)}
 				{@const status = getEnrollmentStatus(subject)}
 				{@const canSelect = canEnroll(subject)}
 				<div
@@ -210,7 +215,7 @@
 								<div class="mt-4 space-y-2">
 									<p class="text-sm font-medium text-slate-300">Seleccioná una comisión:</p>
 									<div class="grid gap-2 md:grid-cols-2">
-										{#each subject.commissions as commission}
+										{#each subject.commissions as commission (commission.id)}
 											{@const isSelected =
 												selectedCommissions.get(subject.subject.id) === commission.id}
 											<button
@@ -264,8 +269,23 @@
 							? 's'
 							: ''}
 					</p>
-					<form method="POST" action="?/enroll" use:enhance>
-						{#each selectedSubjects as subjectId}
+					<form
+						id="subject-enrollment-form"
+						method="POST"
+						action="?/enroll"
+						use:enhance={() => {
+							submitting = true;
+							showConfirmation = false;
+							return async ({ update }) => {
+								try {
+									await update();
+								} finally {
+									submitting = false;
+								}
+							};
+						}}
+					>
+						{#each selectedSubjects as subjectId (subjectId)}
 							<input type="hidden" name="subjectIds" value={subjectId} />
 							<input
 								type="hidden"
@@ -276,7 +296,7 @@
 						<button
 							type="button"
 							onclick={handleEnroll}
-							disabled={!allSelectedSubjectsHaveCommission()}
+							disabled={!allSelectedSubjectsHaveCommission() || submitting}
 							class="rounded-xl bg-indigo-500 px-6 py-3 font-medium text-white transition hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-indigo-500"
 						>
 							Confirmar Inscripción
@@ -298,7 +318,7 @@
 						: ''}.
 				</p>
 				<div class="mt-4 space-y-2">
-					{#each data.subjects.filter((s) => selectedSubjects.has(s.subject.id)) as subject}
+					{#each data.subjects.filter( (s) => selectedSubjects.has(s.subject.id) ) as subject (subject.subject.id)}
 						<div class="flex items-center justify-between rounded-lg bg-slate-950 p-3">
 							<p class="font-medium">{subject.subject.name}</p>
 							{#if selectedCommissions.get(subject.subject.id)}
@@ -319,8 +339,10 @@
 						Cancelar
 					</button>
 					<button
-						onclick={handleConfirm}
-						class="flex-1 rounded-xl bg-indigo-500 px-4 py-3 font-medium text-white transition hover:bg-indigo-600"
+						type="submit"
+						form="subject-enrollment-form"
+						disabled={submitting}
+						class="flex-1 rounded-xl bg-indigo-500 px-4 py-3 font-medium text-white transition hover:bg-indigo-600 disabled:opacity-50"
 					>
 						Confirmar
 					</button>

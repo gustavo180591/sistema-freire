@@ -1,9 +1,12 @@
 import type { PageServerLoad, Actions } from './$types';
 import { prisma } from '$lib/server/db/prisma';
 import { redirect, fail, error } from '@sveltejs/kit';
-import { canStudentEnroll, getAvailableSubjects } from '$lib/server/academic/plan-logic';
-import { auditLog } from '$lib/server/audit';
-import { EnrollmentStatus } from '@prisma/client';
+import { getAvailableSubjects } from '$lib/server/academic/plan-logic';
+import { getStudentEnrollmentCurriculum } from '$lib/server/academic/student-enrollment-curriculum';
+import {
+	enrollStudentInSubject,
+	StudentSubjectEnrollmentError
+} from '$lib/server/academic/student-subject-enrollment-service';
 import { assertStudentNotFinanciallyBlocked } from '$lib/server/financial/student-blocking-service';
 import { getCurrentStudentForUser } from '$lib/server/students/current-student-service';
 import { requirePermission } from '$lib/server/auth/permissions-granular';
@@ -11,107 +14,98 @@ import { requirePermission } from '$lib/server/auth/permissions-granular';
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = locals.user;
 
-	if (!user) {
-		throw redirect(303, '/login');
-	}
-
-	// Verificar que sea alumno
-	const isStudent = user.roles.includes('ALUMNO');
-	if (!isStudent) {
-		throw redirect(303, '/dashboard');
-	}
+	if (!user) throw redirect(303, '/login');
+	if (!user.roles.includes('ALUMNO')) throw redirect(303, '/dashboard');
 
 	await requirePermission(user, 'SUBJECT_ENROLLMENT', 'create');
 
-	// Obtener el estudiante asociado directamente al usuario
 	const student = await getCurrentStudentForUser(user.id);
-
-	// Cargar datos adicionales del estudiante
 	const studentWithRelations = await prisma.student.findUnique({
 		where: { id: student.id },
-		include: {
-			career: {
-				include: {
-					studyPlans: {
-						where: { active: true },
-						orderBy: { createdAt: 'desc' },
-						take: 1
-					}
-				}
-			}
+		select: {
+			id: true,
+			firstName: true,
+			lastName: true,
+			careerId: true,
+			currentYear: true,
+			locationId: true,
+			career: { select: { name: true } }
 		}
 	});
 
-	if (!studentWithRelations) {
-		throw error(404, 'No se encontraron datos del estudiante');
-	}
+	if (!studentWithRelations) throw error(404, 'No se encontraron datos del estudiante');
 
-	// Obtener período lectivo activo
-	const activeTerm = await prisma.academicTerm.findFirst({
-		where: { active: true },
-		orderBy: { startDate: 'desc' }
-	});
-
-	// Obtener materias disponibles usando plan-logic
-	const availableSubjects = await getAvailableSubjects(
-		studentWithRelations.id,
-		studentWithRelations.careerId
-	);
-
-	// Obtener inscripciones del alumno en el período actual
-	const enrollments = await prisma.subjectEnrollment.findMany({
-		where: {
-			studentId: studentWithRelations.id,
-			...(activeTerm ? { academicTermId: activeTerm.id } : {})
-		}
-	});
-
-	// Obtener comisiones disponibles para las materias
-	const commissionMap = new Map<string, any[]>();
-	for (const subject of availableSubjects) {
-		const commissions = await prisma.subjectCommission.findMany({
+	const [curriculum, activeTerm, availableSubjects] = await Promise.all([
+		getStudentEnrollmentCurriculum(student.id),
+		prisma.academicTerm.findFirst({
 			where: {
-				subjectId: subject.subject.id,
 				active: true,
-				OR: [{ careerId: null }, { careerId: studentWithRelations.careerId }],
-				...(activeTerm ? { academicTermId: activeTerm.id } : {})
+				OR: [{ locationId: null }, { locationId: studentWithRelations.locationId }]
 			},
-			include: {
-				teacher: true,
-				location: true
-			}
-		});
-		commissionMap.set(subject.subject.id, commissions);
+			orderBy: { startDate: 'desc' }
+		}),
+		getAvailableSubjects(student.id, studentWithRelations.careerId)
+	]);
+
+	const enrollments = activeTerm
+		? await prisma.subjectEnrollment.findMany({
+				where: { studentId: student.id, academicTermId: activeTerm.id },
+				select: { subjectId: true }
+			})
+		: [];
+	const enrolledSubjectIds = new Set(enrollments.map((item) => item.subjectId));
+
+	const [subjectStatuses, subjectAccreditations] = await Promise.all([
+		prisma.studentSubjectStatus.findMany({
+			where: { studentId: student.id, approved: true },
+			select: { subjectId: true }
+		}),
+		prisma.subjectAccreditation.findMany({
+			where: { studentId: student.id },
+			select: { subjectId: true }
+		})
+	]);
+	const approvedSubjectIds = new Set([
+		...subjectStatuses.map((status) => status.subjectId),
+		...subjectAccreditations.map((accreditation) => accreditation.subjectId)
+	]);
+
+	const commissions =
+		curriculum && activeTerm && availableSubjects.length > 0
+			? await prisma.subjectCommission.findMany({
+					where: {
+						active: true,
+						academicTermId: activeTerm.id,
+						subjectId: { in: availableSubjects.map((item) => item.subject.id) },
+						AND: [
+							{ OR: [{ careerId: null }, { careerId: studentWithRelations.careerId }] },
+							{ OR: [{ studyPlanId: null }, { studyPlanId: curriculum.studyPlanId }] },
+							{ OR: [{ locationId: null }, { locationId: studentWithRelations.locationId }] }
+						]
+					},
+					select: {
+						id: true,
+						subjectId: true,
+						code: true,
+						currentEnrolled: true,
+						maxCapacity: true,
+						schedule: true,
+						teacher: {
+							select: {
+								firstName: true,
+								lastName: true
+							}
+						}
+					}
+				})
+			: [];
+
+	const commissionsBySubject = new Map<string, typeof commissions>();
+	for (const commission of commissions) {
+		const list = commissionsBySubject.get(commission.subjectId) ?? [];
+		list.push(commission);
+		commissionsBySubject.set(commission.subjectId, list);
 	}
-
-	// Obtener materias ya inscriptas en el período actual
-	const enrolledSubjectIds = enrollments
-		.filter((e: any) => !activeTerm || e.academicTermId === activeTerm.id)
-		.map((e: any) => e.subjectId);
-
-	// Obtener estados académicos del alumno
-	const subjectStatuses = await prisma.studentSubjectStatus.findMany({
-		where: { studentId: studentWithRelations.id },
-		include: { subject: true }
-	});
-
-	const approvedSubjectIds = subjectStatuses.filter((s) => s.approved).map((s) => s.subjectId);
-
-	// Preparar datos de materias con estado de disponibilidad
-	const subjectsWithStatus = availableSubjects.map((item) => {
-		const subjectId = item.subject.id;
-		const isEnrolled = enrolledSubjectIds.includes(subjectId);
-		const isApproved = approvedSubjectIds.includes(subjectId);
-		const commissions = commissionMap.get(subjectId) || [];
-
-		return {
-			...item,
-			isEnrolled,
-			isApproved,
-			commissions,
-			hasCommissions: commissions.length > 0
-		};
-	});
 
 	return {
 		student: {
@@ -121,224 +115,106 @@ export const load: PageServerLoad = async ({ locals }) => {
 			careerId: studentWithRelations.careerId,
 			currentYear: studentWithRelations.currentYear
 		},
-		activeTerm,
-		subjects: subjectsWithStatus,
-		enrolledCount: enrolledSubjectIds.length
+		activeTerm: activeTerm ? { id: activeTerm.id, name: activeTerm.name } : null,
+		subjects: availableSubjects.map((item) => {
+			const subjectCommissions = commissionsBySubject.get(item.subject.id) ?? [];
+			return {
+				subject: {
+					id: item.subject.id,
+					code: item.subject.code,
+					name: item.subject.name
+				},
+				yearLevel: item.yearLevel,
+				isEnrolled: enrolledSubjectIds.has(item.subject.id),
+				isApproved: approvedSubjectIds.has(item.subject.id),
+				commissions: subjectCommissions,
+				hasCommissions: subjectCommissions.length > 0,
+				hasAvailableSeats: subjectCommissions.some(
+					(commission) => commission.currentEnrolled < commission.maxCapacity
+				)
+			};
+		}),
+		enrolledCount: enrolledSubjectIds.size
 	};
 };
 
 export const actions: Actions = {
-	// Inscribir a materias
 	enroll: async ({ request, locals }) => {
 		const user = locals.user;
 		if (!user) return fail(401, { error: 'No autenticado' });
-
-		const isStudent = user.roles.includes('ALUMNO');
-		if (!isStudent) {
+		if (!user.roles.includes('ALUMNO')) {
 			return fail(403, { error: 'Solo alumnos pueden inscribirse' });
 		}
 
 		await requirePermission(user, 'SUBJECT_ENROLLMENT', 'create');
 
 		const formData = await request.formData();
-		const subjectIds = formData.getAll('subjectIds') as string[];
-		const commissionIds = formData.getAll('commissionIds') as string[];
+		const rawSubjects = formData.getAll('subjectIds');
+		const rawCommissions = formData.getAll('commissionIds');
 
-		if (subjectIds.length === 0) {
-			return fail(400, { error: 'Seleccioná al menos una materia' });
+		if (
+			rawSubjects.length === 0 ||
+			rawSubjects.length !== rawCommissions.length ||
+			!rawSubjects.every((value) => typeof value === 'string' && value.trim().length > 0) ||
+			!rawCommissions.every((value) => typeof value === 'string' && value.trim().length > 0)
+		) {
+			return fail(400, { error: 'Seleccioná materias y comisiones válidas' });
 		}
 
-		// Buscar el estudiante
+		const subjectIds = rawSubjects.map(String);
+		const commissionIds = rawCommissions.map(String);
+
+		if (new Set(subjectIds).size !== subjectIds.length) {
+			return fail(400, { error: 'No se puede seleccionar una materia más de una vez' });
+		}
+
 		const student = await getCurrentStudentForUser(user.id);
 
-		if (!student) {
-			return fail(404, { error: 'Alumno no encontrado' });
-		}
-
-		// Verificar si el alumno está bloqueado financieramente
 		try {
 			await assertStudentNotFinanciallyBlocked(student.id);
-		} catch (error) {
+		} catch (cause) {
 			return fail(403, {
-				error: error instanceof Error ? error.message : 'Alumno bloqueado por deuda'
+				error: cause instanceof Error ? cause.message : 'Alumno bloqueado por deuda'
 			});
 		}
 
-		// Obtener período lectivo activo
 		const activeTerm = await prisma.academicTerm.findFirst({
-			where: { active: true }
-		});
-
-		if (!activeTerm) {
-			return fail(400, { error: 'No hay período lectivo activo' });
-		}
-
-		// Obtener plan de estudio del alumno
-		const studyPlan = await prisma.studyPlan.findFirst({
 			where: {
-				careerId: student.careerId,
-				active: true
-			}
+				active: true,
+				OR: [{ locationId: null }, { locationId: student.locationId }]
+			},
+			orderBy: { startDate: 'desc' }
 		});
 
-		// Procesar inscripciones
-		const results = [];
-		const errors = [];
+		if (!activeTerm) return fail(409, { error: 'No hay período lectivo activo' });
 
+		const results: Array<{ subjectId: string; enrollmentId: string; status: 'success' }> = [];
+		const errors: Array<{ subjectId: string; reason: string }> = [];
+
+		// Cada materia se confirma con su propia transacción. Se preserva el
+		// comportamiento de resultados parciales existente, sin escrituras parciales
+		// dentro de una misma inscripción.
 		for (let i = 0; i < subjectIds.length; i++) {
 			const subjectId = subjectIds[i];
-			const commissionId = commissionIds[i]?.trim() || '';
-
 			try {
-				// Validar correlativas
-				const enrollmentCheck = await canStudentEnroll(student.id, subjectId, student.careerId);
-				if (!enrollmentCheck.canEnroll) {
-					errors.push({
-						subjectId,
-						reason: 'No cumple correlativas',
-						details: enrollmentCheck.pending
-					});
-					continue;
-				}
-
-				// Verificar si ya está inscripto
-				const existingEnrollment = await prisma.subjectEnrollment.findFirst({
-					where: {
-						studentId: student.id,
-						subjectId,
-						academicTermId: activeTerm.id
-					}
-				});
-
-				if (existingEnrollment) {
-					errors.push({
-						subjectId,
-						reason: 'Ya estás inscripto a esta materia'
-					});
-					continue;
-				}
-
-				// Verificar si ya está aprobada
-				const existingStatus = await prisma.studentSubjectStatus.findFirst({
-					where: {
-						studentId: student.id,
-						subjectId,
-						approved: true
-					}
-				});
-
-				if (existingStatus) {
-					errors.push({
-						subjectId,
-						reason: 'La materia ya está aprobada'
-					});
-					continue;
-				}
-
-				// Toda inscripción activa debe pertenecer a una comisión.
-				if (!commissionId) {
-					errors.push({
-						subjectId,
-						reason: 'Debés seleccionar una comisión para esta materia'
-					});
-					continue;
-				}
-
-				// Validar que la comisión corresponda a la materia,
-				// carrera y período lectivo del alumno.
-				const commission = await prisma.subjectCommission.findFirst({
-					where: {
-						id: commissionId,
-						subjectId,
-						careerId: student.careerId,
-						academicTermId: activeTerm.id,
-						active: true
-					}
-				});
-
-				if (!commission) {
-					errors.push({
-						subjectId,
-						reason: 'La comisión seleccionada no es válida para esta materia'
-					});
-					continue;
-				}
-
-				if (commission.currentEnrolled >= commission.maxCapacity) {
-					errors.push({
-						subjectId,
-						reason: 'No hay cupo disponible en la comisión seleccionada'
-					});
-					continue;
-				}
-
-				// Crear inscripción
-				const enrollment = await prisma.subjectEnrollment.create({
-					data: {
-						studentId: student.id,
-						subjectId,
-						commissionId: commission.id,
-						careerId: student.careerId,
-						studyPlanId: studyPlan?.id,
-						academicTermId: activeTerm.id,
-						status: EnrollmentStatus.ACTIVE,
-						confirmedAt: new Date(),
-						enrolledBy: user.id
-					}
-				});
-
-				// Actualizar cupo de la comisión asignada
-				await prisma.subjectCommission.update({
-					where: { id: commission.id },
-					data: {
-						currentEnrolled: {
-							increment: 1
-						}
-					}
-				});
-
-				// Crear o actualizar StudentSubjectStatus
-				const existingSubjectStatus = await prisma.studentSubjectStatus.findUnique({
-					where: {
-						studentId_subjectId: {
-							studentId: student.id,
-							subjectId
-						}
-					}
-				});
-
-				if (!existingSubjectStatus) {
-					await prisma.studentSubjectStatus.create({
-						data: {
-							studentId: student.id,
-							subjectId,
-							regularityStatus: 'LIBRE',
-							approved: false,
-							promoted: false,
-							attendancePercent: 0
-						}
-					});
-				}
-
-				// Auditoría
-				await auditLog({
-					userId: user.id,
-					action: 'CREATE',
-					entityType: 'SubjectEnrollment',
-					entityId: enrollment.id,
-					description: `Alumno ${student.lastName} ${student.firstName} se inscribió a materia ${subjectId}`
-				});
-
-				results.push({
+				const { enrollmentId } = await enrollStudentInSubject({
+					studentId: student.id,
 					subjectId,
-					enrollmentId: enrollment.id,
-					status: 'success'
+					commissionId: commissionIds[i],
+					academicTermId: activeTerm.id,
+					userId: user.id
 				});
-			} catch (error) {
-				console.error('Error en inscripción:', error);
+				results.push({ subjectId, enrollmentId, status: 'success' });
+			} catch (cause) {
+				if (!(cause instanceof StudentSubjectEnrollmentError)) {
+					console.error('Error inesperado en inscripción a materia:', cause);
+				}
 				errors.push({
 					subjectId,
-					reason: 'Error al procesar inscripción'
+					reason:
+						cause instanceof StudentSubjectEnrollmentError
+							? cause.message
+							: 'No se pudo completar la inscripción; no se realizaron cambios para esta materia'
 				});
 			}
 		}

@@ -6,10 +6,12 @@
 	let {
 		subject,
 		canManage,
+		canEdit,
 		onEdit
 	}: {
 		subject: AcademicTrajectorySubject;
 		canManage: boolean;
+		canEdit: boolean;
 		onEdit: () => void;
 	} = $props();
 
@@ -58,13 +60,15 @@
 	</button>
 
 	{#if canManage}
-		<button
-			type="button"
-			onclick={onEdit}
-			class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-amber-500/50 hover:text-amber-300"
-		>
-			Editar
-		</button>
+		{#if canEdit}
+			<button
+				type="button"
+				onclick={onEdit}
+				class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-amber-500/50 hover:text-amber-300"
+			>
+				Editar
+			</button>
+		{/if}
 
 		<button
 			type="button"

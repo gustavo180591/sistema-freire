@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import type { AcademicTrajectorySubject } from '$lib/types/academic-trajectory';
+	import type {
+		AcademicTrajectorySubject,
+		SubjectCorrelativeEligibility
+	} from '$lib/types/academic-trajectory';
 	import TrajectoryStatusBadge from './TrajectoryStatusBadge.svelte';
 	import TrajectorySubjectActions from './TrajectorySubjectActions.svelte';
 
@@ -9,11 +12,15 @@
 	let {
 		yearLevel,
 		subjects,
-		canManage
+		canManage,
+		currentYear,
+		eligibilityBySubject
 	}: {
 		yearLevel: number;
 		subjects: AcademicTrajectorySubject[];
 		canManage: boolean;
+		currentYear: number;
+		eligibilityBySubject: Record<string, SubjectCorrelativeEligibility>;
 	} = $props();
 
 	let changes = $state<Record<string, QuickStatus | ''>>({});
@@ -24,7 +31,29 @@
 		message: string;
 	} | null>(null);
 
-	const pendingSubjects = $derived(subjects.filter((subject) => subject.state === 'NOT_STARTED'));
+	const isHigherYear = $derived(yearLevel > currentYear);
+
+	const pendingSubjects = $derived(
+		subjects.filter((subject) => subject.isCurrentPlanSubject && subject.state === 'NOT_STARTED')
+	);
+
+	function canEditSubject(subject: AcademicTrajectorySubject): boolean {
+		return (
+			subject.isCurrentPlanSubject &&
+			(!isHigherYear || eligibilityBySubject[subject.id]?.canEnroll === true)
+		);
+	}
+
+	function pendingCorrelatives(subject: AcademicTrajectorySubject): string {
+		const eligibility = eligibilityBySubject[subject.id];
+
+		if (!eligibility) return 'No fue posible comprobar correlatividades';
+
+		return (
+			[...eligibility.pending.regular, ...eligibility.pending.approved].join('; ') ||
+			'No se pudo determinar la habilitación'
+		);
+	}
 
 	const selectedCount = $derived(Object.values(changes).filter((value) => value !== '').length);
 
@@ -114,7 +143,7 @@
 			<p class="mt-1 text-sm text-slate-500">Carga rápida de la trayectoria académica</p>
 		</div>
 
-		{#if canManage && pendingSubjects.length > 0}
+		{#if canManage && !isHigherYear && pendingSubjects.length > 0}
 			<button
 				type="button"
 				onclick={markPendingAsApproved}
@@ -159,6 +188,23 @@
 					<p class="mt-1 text-xs text-slate-500">
 						{subject.code}
 					</p>
+
+					{#if !subject.isCurrentPlanSubject}
+						<p class="mt-2 text-xs text-slate-400">Antecedente de otro plan · solo lectura</p>
+					{:else if isHigherYear}
+						{#if canEditSubject(subject)}
+							<p class="mt-2 text-xs text-emerald-300">Sin correlativas pendientes para cursar</p>
+							{#if !eligibilityBySubject[subject.id]?.canApprove}
+								<p class="mt-2 text-xs text-amber-300">
+									Para acreditar faltan: {eligibilityBySubject[subject.id].pending.final.join('; ')}
+								</p>
+							{/if}
+						{:else}
+							<p class="mt-2 text-xs text-amber-300">
+								Correlativas pendientes: {pendingCorrelatives(subject)}
+							</p>
+						{/if}
+					{/if}
 				</div>
 
 				<div class="mb-4 md:mb-0">
@@ -176,6 +222,7 @@
 						<select
 							id={`quick-status-${subject.id}`}
 							value={changes[subject.id] ?? ''}
+							disabled={!canEditSubject(subject)}
 							onchange={(event) => updateSubjectStatus(subject.id, event)}
 							class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white transition outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30"
 						>
@@ -191,9 +238,19 @@
 
 							<option value="FREE"> Libre </option>
 
-							<option value="PROMOTED"> Promoción </option>
+							<option
+								value="PROMOTED"
+								disabled={isHigherYear && !eligibilityBySubject[subject.id]?.canApprove}
+							>
+								Promoción
+							</option>
 
-							<option value="APPROVED"> Aprobada </option>
+							<option
+								value="APPROVED"
+								disabled={isHigherYear && !eligibilityBySubject[subject.id]?.canApprove}
+							>
+								Aprobada
+							</option>
 						</select>
 					{:else}
 						<div
@@ -207,7 +264,12 @@
 				<div>
 					<p class="mb-2 text-xs font-semibold text-slate-500 uppercase md:hidden">Acción</p>
 
-					<TrajectorySubjectActions {subject} {canManage} onEdit={() => editSubject(subject)} />
+					<TrajectorySubjectActions
+						{subject}
+						{canManage}
+						canEdit={canEditSubject(subject)}
+						onEdit={() => editSubject(subject)}
+					/>
 				</div>
 			</div>
 		{/each}

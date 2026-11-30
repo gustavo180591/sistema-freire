@@ -40,6 +40,7 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 			status: true,
 			currentYear: true,
 			careerId: true,
+			studyPlanId: true,
 			locationId: true,
 			career: {
 				select: {
@@ -163,7 +164,15 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 		}
 	});
 
+	const assignedStudyPlan = student.studyPlanId
+		? await prisma.studyPlan.findFirst({
+				where: { id: student.studyPlanId, careerId: student.careerId },
+				select: { id: true, name: true, version: true }
+			})
+		: null;
+
 	const studyPlan =
+		assignedStudyPlan ??
 		defaultStudyPlan ??
 		(await prisma.studyPlan.findFirst({
 			where: {
@@ -273,19 +282,52 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 			yearLevel: number;
 			active: boolean;
 			sortOrder: number;
+			isCurrentPlanSubject: boolean;
 		}
 	>();
 
-	const planSortOrder = new Map(
-		planSubjects.map((planSubject) => [planSubject.subject.id, planSubject.sortOrder])
-	);
+	const careerYears = new Map(careerSubjects.map((item) => [item.subject.id, item.yearLevel]));
 
-	for (const careerSubject of careerSubjects) {
-		subjectCatalog.set(careerSubject.subject.id, {
-			...careerSubject.subject,
-			yearLevel: careerSubject.yearLevel,
-			sortOrder: planSortOrder.get(careerSubject.subject.id) ?? Number.MAX_SAFE_INTEGER
-		});
+	if (planSubjects.length > 0) {
+		// Los planes individuales tienen precedencia sobre el catálogo general de la carrera.
+		for (const planSubject of planSubjects) {
+			subjectCatalog.set(planSubject.subject.id, {
+				...planSubject.subject,
+				yearLevel: careerYears.get(planSubject.subject.id) ?? planSubject.subject.yearLevel,
+				sortOrder: planSubject.sortOrder,
+				isCurrentPlanSubject: true
+			});
+		}
+	} else {
+		// Compatibilidad con planes antiguos que todavía no poseen PlanSubject cargados.
+		for (const item of careerSubjects) {
+			subjectCatalog.set(item.subject.id, {
+				...item.subject,
+				yearLevel: item.yearLevel,
+				sortOrder: Number.MAX_SAFE_INTEGER,
+				isCurrentPlanSubject: true
+			});
+		}
+	}
+
+	// Los antecedentes de otros planes se siguen mostrando, pero no habilitan una
+	// nueva carga rápida de años superiores fuera del plan curricular vigente.
+	const historicalSubjects = [
+		...student.subjectStatuses.map((status) => status.subject),
+		...student.subjectAccreditations.map((accreditation) => accreditation.subject),
+		...student.enrollments.map((enrollment) => enrollment.subject),
+		...finalGrades.map((grade) => grade.evaluation.subject)
+	];
+
+	for (const subject of historicalSubjects) {
+		if (!subjectCatalog.has(subject.id)) {
+			subjectCatalog.set(subject.id, {
+				...subject,
+				yearLevel: careerYears.get(subject.id) ?? subject.yearLevel,
+				sortOrder: Number.MAX_SAFE_INTEGER,
+				isCurrentPlanSubject: false
+			});
+		}
 	}
 
 	const statusBySubject = new Map(
@@ -490,6 +532,7 @@ export async function getStudentAcademicTrajectory(studentId: string) {
 				yearLevel: subject.yearLevel,
 				sortOrder: subject.sortOrder,
 				active: subject.active,
+				isCurrentPlanSubject: subject.isCurrentPlanSubject,
 				state,
 				approval,
 				currentEnrollment: activeEnrollment

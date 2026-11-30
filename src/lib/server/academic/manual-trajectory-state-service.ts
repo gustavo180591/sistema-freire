@@ -10,6 +10,7 @@ import {
 import { prisma } from '$lib/server/db/prisma';
 import { auditLog } from '$lib/server/audit';
 import { getStudentAcademicTrajectory } from './academic-trajectory-service';
+import { getCorrelativeEligibilityForSubjects } from './correlative-eligibility';
 
 export type ManualQuickAcademicStatus =
 	| 'TAKING'
@@ -141,11 +142,50 @@ export async function saveManualTrajectoryStates(input: SaveManualTrajectoryStat
 			);
 		}
 
+		if (!subjectsById.get(change.subjectId)?.isCurrentPlanSubject) {
+			throw new ManualTrajectoryStateError(
+				409,
+				'La materia pertenece a un plan anterior y solo puede consultarse como antecedente'
+			);
+		}
+
 		normalizedChanges.set(change.subjectId, change.status);
 	}
 
 	if (normalizedChanges.size === 0) {
 		throw new ManualTrajectoryStateError(400, 'No hay cambios académicos para guardar');
+	}
+
+	// Para materias de años superiores, validar requisitos también del lado del servidor.
+	// La trayectoria histórica existente no se altera por esta comprobación.
+	if (input.yearLevel > trajectory.student.currentYear) {
+		const eligibilityBySubject = await getCorrelativeEligibilityForSubjects(
+			input.studentId,
+			trajectory.student.career.id,
+			[...normalizedChanges.keys()]
+		);
+
+		for (const [subjectId, status] of normalizedChanges) {
+			const subject = subjectsById.get(subjectId)!;
+			const eligibility = eligibilityBySubject.get(subjectId);
+			if (!eligibility?.canEnroll) {
+				const pending = eligibility
+					? [...eligibility.pending.regular, ...eligibility.pending.approved].join('; ')
+					: 'No fue posible comprobar las correlatividades';
+
+				throw new ManualTrajectoryStateError(
+					409,
+					`${subject.name} no está habilitada para cursar. ${pending}`
+				);
+			}
+
+			if ((status === 'APPROVED' || status === 'PROMOTED') && !eligibility.canApprove) {
+				throw new ManualTrajectoryStateError(
+					409,
+					`${subject.name} requiere correlativas aprobadas para acreditarse: ${eligibility.pending.final.join('; ')}`
+				);
+			}
+		}
 	}
 
 	const changedAt = new Date();

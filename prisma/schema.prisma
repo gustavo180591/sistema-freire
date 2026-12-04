@@ -1333,7 +1333,18 @@ model SubjectCommission {
   @@map("subject_commissions")
 }
 
+enum CourseSheetCondition {
+  PENDIENTE
+  LIBRE
+  REGULAR
+  PROMOCION
+  RECURSA
+  ABANDONO
+}
+
 model SubjectEnrollment {
+  sheetCondition CourseSheetCondition?
+  sheetAttendancePercent Decimal? @db.Decimal(5, 2)
   id                 String                 @id @default(cuid())
   studentId          String
   subjectId          String
@@ -1365,6 +1376,7 @@ model SubjectEnrollment {
   studyPlan          StudyPlan?             @relation(fields: [studyPlanId], references: [id])
   subject            Subject                @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   grades             Grade[]
+  courseSheetCells    CourseSheetCell[]
   courseResult       CourseResult?
   accreditations     SubjectAccreditation[]
 
@@ -1378,6 +1390,23 @@ model SubjectEnrollment {
   @@index([studentId, subjectId, academicYear])
   @@index([attemptType])
   @@map("subject_enrollments")
+}
+
+model CourseSheetCell {
+  id                  String            @id @default(cuid())
+  subjectEnrollmentId String
+  slot                String
+  status              GradeStatus       @default(PENDING)
+  value               Decimal?          @db.Decimal(5, 2)
+  createdByUserId     String
+  updatedByUserId     String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  subjectEnrollment   SubjectEnrollment @relation(fields: [subjectEnrollmentId], references: [id], onDelete: Restrict)
+
+  @@unique([subjectEnrollmentId, slot])
+  @@index([subjectEnrollmentId])
+  @@map("course_sheet_cells")
 }
 
 model CourseResult {

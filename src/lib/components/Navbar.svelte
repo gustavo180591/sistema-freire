@@ -14,7 +14,11 @@
 		activeRole: string | null;
 	}
 
-	let { user }: { user: User | null } = $props();
+	let {
+		user,
+		onToggleSidebar,
+		sidebarOpen = false
+	}: { user: User | null; onToggleSidebar?: () => void; sidebarOpen?: boolean } = $props();
 
 	let userMenuOpen = $state(false);
 	let currentDate = $state(new Date());
@@ -153,10 +157,28 @@
 	<div class="mx-auto h-full max-w-7xl px-4 sm:px-6 lg:px-8">
 		<div class="flex h-full items-center justify-between">
 			<!-- Logo + Sección -->
-			<div class="flex items-center gap-6">
+			<div class="flex min-w-0 items-center gap-2 sm:gap-6">
+				{#if onToggleSidebar}
+					<button
+						type="button"
+						aria-label="Abrir menú lateral"
+						aria-expanded={sidebarOpen}
+						onclick={onToggleSidebar}
+						class="shrink-0 rounded-lg p-2 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+					>
+						<svg
+							aria-hidden="true"
+							class="h-5 w-5"
+							fill="none"
+							stroke="currentColor"
+							viewBox="0 0 24 24"
+							><path stroke-linecap="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg
+						>
+					</button>
+				{/if}
 				<a href={homeUrl()} class="flex items-center gap-2 transition hover:opacity-80">
 					<img src={logoPath} alt="Logo" class="h-16 w-auto" />
-					<span class="text-lg font-bold text-slate-900 dark:text-white"
+					<span class="hidden text-lg font-bold text-slate-900 sm:inline dark:text-white"
 						>ISFD "PAULO FREIRE" 1117</span
 					>
 				</a>

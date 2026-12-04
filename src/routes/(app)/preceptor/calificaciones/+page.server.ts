@@ -69,7 +69,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			studentName: `${g.student.lastName}, ${g.student.firstName}`,
 			subject: g.evaluation?.subject?.name || 'Sin materia',
 			evaluationTitle: g.evaluation?.title || 'Sin evaluación',
-			value: g.value,
+			value: g.value === null ? null : Number(g.value),
 			status: g.status || 'UNKNOWN',
 			createdAt: g.createdAt
 		}))

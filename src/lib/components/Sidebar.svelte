@@ -143,6 +143,12 @@
 					roles: ['PRECEPTOR']
 				},
 				{
+					label: 'Planillas de cursada',
+					href: '/preceptor/planillas-calificaciones',
+					icon: 'clipboard-list',
+					roles: ['PRECEPTOR']
+				},
+				{
 					label: 'Justificaciones',
 					href: '/preceptor/justificaciones',
 					icon: 'clipboard-list',
@@ -402,105 +408,59 @@
 
 <!-- Desktop Sidebar -->
 <aside
-	class="fixed top-16 bottom-0 left-0 hidden w-64 overflow-y-auto border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-900"
+	aria-label="Menú lateral"
+	data-testid="desktop-sidebar"
+	class="group/sidebar fixed top-16 bottom-0 left-0 z-30 hidden w-16 overflow-x-hidden overflow-y-auto border-r border-slate-200 bg-white transition-[width] duration-200 focus-within:w-64 hover:w-64 motion-reduce:transition-none lg:block dark:border-slate-800 dark:bg-slate-900"
 >
-	<nav class="space-y-2 p-4">
+	<nav class="w-64 space-y-2 p-2" aria-label="Navegación principal">
 		{#each navigation as group}
 			{@const visibleItems = group.items.filter(hasAccess)}
 			{#if visibleItems.length > 0}
-				<div class="mb-4">
-					{#if group.collapsible}
-						<button
-							onclick={() => toggleSection(group.category)}
-							class="flex w-full items-center justify-between rounded px-3 py-2 text-xs font-semibold tracking-wider text-slate-600 uppercase transition-colors hover:text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-white focus:outline-none dark:text-slate-500 dark:hover:text-slate-400 dark:focus:ring-offset-slate-900"
-							aria-expanded={!isSectionCollapsed(group.category)}
-							aria-controls="section-{group.category}"
-						>
-							<span>{group.category}</span>
-							<svg
-								class="h-4 w-4 transition-transform duration-200"
-								class:rotate-180={!isSectionCollapsed(group.category)}
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d={icons['chevron-down']}
-								/>
-							</svg>
-						</button>
-						{#if !isSectionCollapsed(group.category)}
-							<ul id="section-{group.category}" class="mt-1 space-y-1">
-								{#each visibleItems as item}
-									<li>
-										<a
-											href={item.href}
-											class="light-hover-contrast group/link relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200 {isActive(
-												item
-											)
-												? 'border-l-2 border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-600/20 dark:text-indigo-400'
-												: 'border-l-2 border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'}"
-											aria-current={isActive(item) ? 'page' : undefined}
-										>
-											<svg
-												class="h-5 w-5 shrink-0"
-												fill="none"
-												stroke="currentColor"
-												viewBox="0 0 24 24"
-											>
-												<path
-													stroke-linecap="round"
-													stroke-linejoin="round"
-													stroke-width="2"
-													d={icons[item.icon]}
-												/>
-											</svg>
-											<span>{item.label}</span>
-										</a>
-									</li>
-								{/each}
-							</ul>
-						{/if}
-					{:else}
-						<h3 class="px-3 py-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">
-							{group.category}
-						</h3>
-						<ul class="mt-1 space-y-1">
-							{#each visibleItems as item}
-								<li>
-									<a
-										href={item.href}
-										class="light-hover-contrast group/link relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200 {isActive(
-											item
-										)
-											? 'border-l-2 border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-600/20 dark:text-indigo-400'
-											: 'border-l-2 border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'}"
-										aria-current={isActive(item) ? 'page' : undefined}
+				<div class="border-b border-slate-200 pb-2 last:border-0 dark:border-slate-800">
+					<h3
+						class="px-3 py-2 text-xs font-semibold tracking-wider text-slate-500 uppercase opacity-0 group-focus-within/sidebar:opacity-100 group-hover/sidebar:opacity-100"
+					>
+						{group.category}
+					</h3>
+					<ul class="space-y-1">
+						{#each visibleItems as item}
+							<li>
+								<a
+									href={item.href}
+									title={item.label}
+									aria-label={item.label}
+									aria-current={isActive(item) ? 'page' : undefined}
+									class="light-hover-contrast flex items-center gap-3 rounded-lg border-l-2 px-3 py-2.5 text-sm whitespace-nowrap {isActive(
+										item
+									)
+										? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-600/20 dark:text-indigo-400'
+										: 'border-transparent text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'}"
+								>
+									<svg
+										aria-hidden="true"
+										class="h-5 w-5 shrink-0"
+										fill="none"
+										stroke="currentColor"
+										viewBox="0 0 24 24"
+										><path
+											stroke-linecap="round"
+											stroke-linejoin="round"
+											stroke-width="2"
+											d={icons[item.icon]}
+										/></svg
 									>
-										<svg
-											class="h-5 w-5 shrink-0"
-											fill="none"
-											stroke="currentColor"
-											viewBox="0 0 24 24"
-										>
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												stroke-width="2"
-												d={icons[item.icon]}
-											/>
-										</svg>
-										<span>{item.label}</span>
-									</a>
-								</li>
-							{/each}
-						</ul>
-					{/if}
+									<span
+										class="opacity-0 group-focus-within/sidebar:opacity-100 group-hover/sidebar:opacity-100"
+										>{item.label}</span
+									>
+								</a>
+							</li>
+						{/each}
+					</ul>
 					{#if group.category === 'Principal'}
-						<RoleSwitcherSidebar {user} />
+						<div class="hidden group-focus-within/sidebar:block group-hover/sidebar:block">
+							<RoleSwitcherSidebar {user} />
+						</div>
 					{/if}
 				</div>
 			{/if}
@@ -642,4 +602,4 @@
 {/if}
 
 <!-- Spacer para desktop -->
-<div class="hidden w-64 shrink-0 lg:block"></div>
+<div class="hidden w-16 shrink-0 lg:block" aria-hidden="true"></div>

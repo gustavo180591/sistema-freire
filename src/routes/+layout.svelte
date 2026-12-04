@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 
 	let { children, data } = $props();
+	let sidebarOpen = $state(false);
 
 	// Solo mostrar sidebar en rutas de la app (no en login, etc.)
 	const showSidebar = $derived(
@@ -18,11 +19,15 @@
 
 <svelte:head><link rel="icon" href={favicon} /></svelte:head>
 
-<Navbar user={data?.user} />
+<Navbar
+	user={data?.user}
+	{sidebarOpen}
+	onToggleSidebar={showSidebar ? () => (sidebarOpen = !sidebarOpen) : undefined}
+/>
 
 <div class="flex">
 	{#if showSidebar}
-		<Sidebar user={data?.user} />
+		<Sidebar user={data?.user} bind:isOpen={sidebarOpen} />
 	{/if}
 	<main class="min-w-0 flex-1">
 		{@render children()}

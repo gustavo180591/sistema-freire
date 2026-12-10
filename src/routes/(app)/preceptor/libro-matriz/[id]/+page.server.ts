@@ -1,4 +1,10 @@
-import { AcademicRecordSource, AuditAction, SubjectAccreditationType } from '@prisma/client';
+import {
+	AcademicRecordSource,
+	AuditAction,
+	Prisma,
+	SubjectAccreditationType
+} from '@prisma/client';
+import { isCompleteMatrixOrder } from '$lib/academic/matrix-book-order';
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { prisma } from '$lib/server/db/prisma';
@@ -40,6 +46,101 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 export const actions: Actions = {
+	saveOrder: async ({ request, params, locals }) => {
+		const user = await requireMatrixBookManagement(locals.user, params.id);
+		const form = await request.formData();
+		const yearLevel = Number(form.get('orderYear'));
+		const expectedVersion = Number(form.get('orderVersion'));
+		const studyPlanId = form.get('orderPlanId');
+		const raw = form.get('orderSubjectIds');
+		let ids: unknown;
+		try {
+			ids = typeof raw === 'string' && raw.length <= 105000 ? JSON.parse(raw) : null;
+		} catch {
+			return fail(400, { orderError: 'El orden recibido no es válido.' });
+		}
+		if (
+			!form.has('orderYear') ||
+			!form.has('orderVersion') ||
+			!Number.isInteger(yearLevel) ||
+			yearLevel < 1 ||
+			yearLevel > 100 ||
+			!Number.isInteger(expectedVersion) ||
+			expectedVersion < 0 ||
+			expectedVersion >= 2147483647 ||
+			typeof studyPlanId !== 'string' ||
+			!studyPlanId ||
+			studyPlanId.length > 200 ||
+			!Array.isArray(ids) ||
+			ids.length < 1 ||
+			ids.length > 500 ||
+			!ids.every((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200)
+		) {
+			return fail(400, { orderError: 'El orden recibido no es válido.' });
+		}
+		const subjectIds: string[] = ids;
+		try {
+			return await prisma.$transaction(
+				async (tx) => {
+					const matrix = await getMatrixBook(params.id, tx);
+					if (
+						!matrix ||
+						matrix.curriculumSource !== 'STUDY_PLAN' ||
+						matrix.student.studyPlanId !== studyPlanId
+					) {
+						return fail(409, { orderError: 'El plan de estudios cambió. Recargá la página.' });
+					}
+					const year = matrix.years.find((entry) => entry.yearLevel === yearLevel);
+					if (!year) return fail(400, { orderError: 'Año no válido.' });
+					if (year.orderVersion !== expectedVersion) {
+						return fail(409, {
+							orderError:
+								'Otra persona cambió el orden. Cancelá y recargá la página antes de volver a ordenar.'
+						});
+					}
+					const previous = year.rows.map((row) => row.subjectId);
+					if (!isCompleteMatrixOrder(subjectIds, previous)) {
+						return fail(400, {
+							orderError:
+								'El orden debe contener todas y solo las materias del año. Recargá si el plan cambió.'
+						});
+					}
+					if (previous.every((id, index) => id === subjectIds[index])) {
+						return { orderSuccess: true, message: 'No había cambios en el orden.' };
+					}
+					await tx.matrixBookYearOrder.upsert({
+						where: {
+							studentId_studyPlanId_yearLevel: { studentId: params.id, studyPlanId, yearLevel }
+						},
+						create: { studentId: params.id, studyPlanId, yearLevel, subjectIds },
+						update: { subjectIds, version: { increment: 1 } }
+					});
+					await tx.auditLog.create({
+						data: {
+							action: AuditAction.UPDATE,
+							entityType: 'MatrixBook',
+							entityId: params.id,
+							description: 'Cambió el orden de las materias del Libro Matriz',
+							userId: user.id,
+							metadata: { studyPlanId, yearLevel, previous, current: subjectIds }
+						}
+					});
+					return { orderSuccess: true, message: 'Orden de materias guardado correctamente.' };
+				},
+				{ isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+			);
+		} catch (cause) {
+			if (
+				cause instanceof Prisma.PrismaClientKnownRequestError &&
+				['P2034', 'P2002'].includes(cause.code)
+			) {
+				return fail(409, {
+					orderError: 'El orden cambió mientras guardabas. Cancelá y recargá la página.'
+				});
+			}
+			throw cause;
+		}
+	},
 	saveHeader: async ({ request, params, locals }) => {
 		const user = await requireMatrixBookManagement(locals.user, params.id);
 		const form = await request.formData();

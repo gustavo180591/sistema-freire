@@ -232,6 +232,7 @@ model Student {
   user                    User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
   location                Location?                 @relation(fields: [locationId], references: [id], onDelete: Restrict)
   enrollments             SubjectEnrollment[]
+  matrixBookYearOrders MatrixBookYearOrder[]
 
   @@index([lastName, firstName])
   @@index([locationId])
@@ -516,6 +517,7 @@ model StudyPlan {
   commissions    SubjectCommission[]
   enrollments    SubjectEnrollment[]
   classSchedules ClassSchedule[]
+  matrixBookYearOrders MatrixBookYearOrder[]
 
   @@unique([careerId, version])
   @@index([code])
@@ -2267,4 +2269,20 @@ enum AcademicTrajectoryManualState {
   FREE
   PROMOTED
   APPROVED
+}
+
+// Orden de presentacion del Libro Matriz; no modifica el plan de estudios.
+model MatrixBookYearOrder {
+  studentId String
+  studyPlanId String
+  yearLevel Int
+  subjectIds String[]
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  studyPlan StudyPlan @relation(fields: [studyPlanId], references: [id], onDelete: Cascade)
+
+  @@id([studentId, studyPlanId, yearLevel])
+  @@index([studyPlanId])
+  @@map("matrix_book_year_orders")
 }

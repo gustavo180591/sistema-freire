@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '$lib/server/db/prisma';
 import { formatGradeInWords } from '$lib/utils/grade-in-words';
+import { orderMatrixRows } from '$lib/academic/matrix-book-order';
 
 export interface MatrixBookStudentFilters {
 	search?: string;
@@ -58,8 +59,8 @@ export async function listMatrixBookStudents(filters: MatrixBookStudentFilters) 
 	});
 }
 
-export async function getMatrixBook(studentId: string) {
-	const student = await prisma.student.findUnique({
+export async function getMatrixBook(studentId: string, db: Prisma.TransactionClient = prisma) {
+	const student = await db.student.findUnique({
 		where: { id: studentId },
 		select: {
 			id: true,
@@ -106,7 +107,7 @@ export async function getMatrixBook(studentId: string) {
 	}
 
 	const [plans, accreditations, subjectStatuses] = await Promise.all([
-		prisma.studyPlan.findMany({
+		db.studyPlan.findMany({
 			where: {
 				careerId: student.careerId,
 				active: true
@@ -122,7 +123,7 @@ export async function getMatrixBook(studentId: string) {
 			},
 			orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }]
 		}),
-		prisma.subjectAccreditation.findMany({
+		db.subjectAccreditation.findMany({
 			where: {
 				studentId
 			},
@@ -140,7 +141,7 @@ export async function getMatrixBook(studentId: string) {
 				officialReference: true
 			}
 		}),
-		prisma.studentSubjectStatus.findMany({
+		db.studentSubjectStatus.findMany({
 			where: {
 				studentId
 			},
@@ -173,7 +174,7 @@ export async function getMatrixBook(studentId: string) {
 	}>;
 
 	if (student.studyPlanId) {
-		const planSubjects = await prisma.planSubject.findMany({
+		const planSubjects = await db.planSubject.findMany({
 			where: {
 				planId: student.studyPlanId
 			},
@@ -195,7 +196,7 @@ export async function getMatrixBook(studentId: string) {
 			sortOrder: entry.sortOrder
 		}));
 	} else {
-		const careerSubjects = await prisma.careerSubject.findMany({
+		const careerSubjects = await db.careerSubject.findMany({
 			where: {
 				careerId: student.careerId
 			},
@@ -259,12 +260,30 @@ export async function getMatrixBook(studentId: string) {
 
 	const durationYears = student.studyPlan?.durationYears ?? student.career.durationYears;
 
-	const years = Array.from({ length: durationYears }, (_, index) => index + 1).map((yearLevel) => ({
-		yearLevel,
-		rows: rows
+	const savedOrders = student.studyPlanId
+		? await db.matrixBookYearOrder.findMany({
+				where: { studentId, studyPlanId: student.studyPlanId },
+				select: { yearLevel: true, subjectIds: true, version: true }
+			})
+		: [];
+	const orderByYear = new Map(savedOrders.map((entry) => [entry.yearLevel, entry]));
+
+	const years = Array.from({ length: durationYears }, (_, index) => index + 1).map((yearLevel) => {
+		const canonicalRows = rows
 			.filter((row) => row.yearLevel === yearLevel)
-			.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'es'))
-	}));
+			.sort(
+				(a, b) =>
+					a.sortOrder - b.sortOrder ||
+					a.name.localeCompare(b.name, 'es') ||
+					a.subjectId.localeCompare(b.subjectId)
+			);
+		const saved = orderByYear.get(yearLevel);
+		return {
+			yearLevel,
+			orderVersion: saved?.version ?? 0,
+			rows: orderMatrixRows(canonicalRows, saved?.subjectIds ?? [])
+		};
+	});
 	const suggestedStudyPlanId =
 		student.studyPlanId ??
 		(plans.filter((plan) => plan.isDefault).length === 1

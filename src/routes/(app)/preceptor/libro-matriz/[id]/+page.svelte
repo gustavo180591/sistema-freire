@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import { moveMatrixSubject, orderMatrixRows } from '$lib/academic/matrix-book-order';
 	import { resolve } from '$app/paths';
 	import { formatDni } from '$lib/utils/dni';
 	import { formatGradeInWords } from '$lib/utils/grade-in-words';
@@ -176,6 +179,105 @@
 
 	let otherEstablishmentDrafts = $state<Record<string, string>>(createOtherEstablishmentDrafts());
 
+	type MatrixYear = PageData['matrix']['years'][number];
+	let orderDraft = $state<{
+		yearLevel: number;
+		planId: string;
+		version: number;
+		ids: string[];
+	} | null>(null);
+	let draggedSubject = $state<string | null>(null);
+	let dropTarget = $state<string | null>(null);
+	let savingOrder = $state(false);
+	let orderFeedback = $state('');
+	let orderNetworkError = $state('');
+
+	function startOrdering(year: MatrixYear) {
+		const planId = data.matrix.student.studyPlanId;
+		if (!planId || savingOrder || orderDraft) return;
+		orderDraft = {
+			yearLevel: year.yearLevel,
+			planId,
+			version: year.orderVersion,
+			ids: year.rows.map((row) => row.subjectId)
+		};
+		orderFeedback = '';
+		orderNetworkError = '';
+	}
+
+	function finishOrdering() {
+		orderDraft = null;
+		draggedSubject = null;
+		dropTarget = null;
+		orderFeedback = '';
+		orderNetworkError = '';
+	}
+
+	function visibleRows(year: MatrixYear) {
+		return orderDraft?.yearLevel === year.yearLevel
+			? orderMatrixRows(year.rows, orderDraft.ids)
+			: year.rows;
+	}
+
+	function moveSubject(source: string, target: string) {
+		if (!orderDraft || savingOrder) return;
+		orderDraft.ids = moveMatrixSubject(orderDraft.ids, source, target);
+		orderFeedback = `Materia movida a la posición ${orderDraft.ids.indexOf(source) + 1}.`;
+	}
+
+	function startDrag(event: DragEvent, yearLevel: number, subjectId: string) {
+		if (savingOrder || orderDraft?.yearLevel !== yearLevel || !event.dataTransfer) {
+			event.preventDefault();
+			return;
+		}
+		draggedSubject = subjectId;
+		event.dataTransfer.setData('text/plain', subjectId);
+		event.dataTransfer.effectAllowed = 'move';
+		const row = (event.currentTarget as HTMLElement).closest('tr');
+		if (row) event.dataTransfer.setDragImage(row, 20, 20);
+	}
+
+	function dragOver(event: DragEvent, yearLevel: number, target: string) {
+		if (savingOrder || orderDraft?.yearLevel !== yearLevel || !draggedSubject) return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+		dropTarget = target;
+	}
+
+	function endDrag() {
+		draggedSubject = null;
+		dropTarget = null;
+	}
+
+	function dropSubject(event: DragEvent, yearLevel: number, target: string) {
+		if (savingOrder || orderDraft?.yearLevel !== yearLevel || !draggedSubject) return;
+		event.preventDefault();
+		moveSubject(draggedSubject, target);
+		endDrag();
+	}
+
+	const enhanceOrder: SubmitFunction = ({ cancel }) => {
+		if (savingOrder || !orderDraft) {
+			cancel();
+			return;
+		}
+		savingOrder = true;
+		orderNetworkError = '';
+		return async ({ result, update }) => {
+			try {
+				if (result.type === 'error') {
+					orderNetworkError =
+						'No se pudo confirmar el guardado. Verificá el orden antes de reintentar.';
+					return;
+				}
+				await update({ reset: false, invalidateAll: result.type === 'success' });
+				if (result.type === 'success') finishOrdering();
+			} finally {
+				savingOrder = false;
+			}
+		};
+	};
+
 	const birthDate = $derived(birthDateParts(data.matrix.student.birthDate));
 </script>
 
@@ -212,7 +314,14 @@
 				</summary>
 
 				<div class="mt-3 w-full rounded-2xl border border-slate-700 bg-slate-900 p-5 sm:w-[520px]">
-					<form method="POST" action="?/saveHeader" class="space-y-4">
+					<form
+						method="POST"
+						action="?/saveHeader"
+						class="space-y-4"
+						onsubmit={(event) => {
+							if (orderDraft) event.preventDefault();
+						}}
+					>
 						<input type="hidden" name="studyPlanId" value={data.matrix.student.studyPlanId ?? ''} />
 
 						<div>
@@ -264,7 +373,8 @@
 
 						<button
 							type="submit"
-							class="w-full rounded-xl bg-white px-4 py-3 font-semibold text-slate-950 transition hover:bg-slate-100"
+							disabled={!!orderDraft}
+							class="w-full rounded-xl bg-white px-4 py-3 font-semibold text-slate-950 transition hover:bg-slate-100 disabled:opacity-50"
 						>
 							Guardar datos
 						</button>
@@ -311,6 +421,24 @@
 			</div>
 		{/if}
 
+		{#if orderNetworkError}
+			<div role="alert" class="mb-6 rounded-xl border border-red-500 bg-red-950 p-4 text-red-100">
+				{orderNetworkError}
+			</div>
+		{/if}
+		{#if orderDraft && form && 'orderError' in form && form.orderError}
+			<div role="alert" class="mb-6 rounded-xl border border-red-500 bg-red-950 p-4 text-red-100">
+				{form.orderError}
+			</div>
+		{/if}
+		{#if !orderDraft && form && 'orderSuccess' in form && form.orderSuccess}
+			<div
+				role="status"
+				class="mb-6 rounded-xl border border-emerald-800 bg-white p-4 text-emerald-800"
+			>
+				{form.message}
+			</div>
+		{/if}
 		<div class="overflow-x-auto rounded-2xl shadow-2xl">
 			<div class="min-w-[1120px] bg-white p-8 text-slate-950 lg:p-12">
 				<div class="mx-auto max-w-[1380px] font-serif">
@@ -436,21 +564,90 @@
 									</div>
 								</div>
 
-								<form method="POST" action="?/saveGrades">
-									<div class="mb-3 flex justify-end font-sans">
+								{#if orderDraft?.yearLevel === year.yearLevel}
+									<form
+										method="POST"
+										action="?/saveOrder"
+										id={`matrix-order-${year.yearLevel}`}
+										use:enhance={enhanceOrder}
+									>
+										<input type="hidden" name="orderYear" value={orderDraft.yearLevel} />
+										<input type="hidden" name="orderPlanId" value={orderDraft.planId} />
+										<input type="hidden" name="orderVersion" value={orderDraft.version} />
+										<input
+											type="hidden"
+											name="orderSubjectIds"
+											value={JSON.stringify(orderDraft.ids)}
+										/>
+									</form>
+								{/if}
+								<form
+									method="POST"
+									action="?/saveGrades"
+									onsubmit={(event) => {
+										if (orderDraft) event.preventDefault();
+									}}
+								>
+									<div class="mb-3 flex flex-wrap items-center justify-end gap-2 font-sans">
+										{#if orderDraft?.yearLevel === year.yearLevel}
+											<button
+												type="submit"
+												form={`matrix-order-${year.yearLevel}`}
+												disabled={savingOrder}
+												class="rounded-lg border border-violet-800 bg-white px-4 py-2 text-sm font-semibold text-violet-800 transition hover:bg-violet-50 disabled:opacity-50"
+											>
+												{savingOrder ? 'Guardando orden…' : 'Guardar orden'}
+											</button>
+											<button
+												type="button"
+												disabled={savingOrder}
+												onclick={finishOrdering}
+												class="rounded-lg border border-slate-400 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+												>Cancelar</button
+											>
+										{:else}
+											<button
+												type="button"
+												disabled={!!orderDraft ||
+													!data.matrix.student.studyPlanId ||
+													year.rows.length < 2}
+												onclick={() => startOrdering(year)}
+												class="flex items-center gap-2 rounded-lg border border-indigo-400 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+											>
+												<span aria-hidden="true">↕</span> Ordenar materias
+											</button>
+										{/if}
+
 										<button
 											type="submit"
-											class="rounded-lg border border-slate-400 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-200"
+											disabled={!!orderDraft}
+											class="rounded-lg border border-slate-400 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-200 disabled:opacity-50"
 										>
 											Guardar notas
 										</button>
 									</div>
+									{#if orderDraft?.yearLevel === year.yearLevel}
+										<p class="mb-3 rounded-lg bg-indigo-50 p-3 font-sans text-sm text-indigo-900">
+											Arrastrá las materias desde el icono de agarre o usá las flechas. Los datos de
+											cada materia se conservan. Guardá o cancelá el orden antes de guardar notas.
+										</p>
+										<p class="sr-only" aria-live="polite">{orderFeedback}</p>
+									{/if}
 									<table class="w-full table-fixed border-collapse text-[14px]">
+										<colgroup>
+											<col class="w-[33%]" />
+											<col class="w-[9%]" />
+											<col class="w-[12%]" />
+											<col class="w-[7%]" />
+											<col class="w-[16%]" />
+											<col class="w-[23%]" />
+										</colgroup>
+
 										<thead>
 											<tr>
 												<th
 													rowspan="2"
-													class="w-[39%] border border-slate-800 px-3 py-3 text-center font-bold tracking-wide uppercase"
+													class="border border-slate-800 px-3 py-3 text-center font-bold tracking-wide uppercase"
 												>
 													Asignaturas
 												</th>
@@ -464,44 +661,109 @@
 
 												<th
 													rowspan="2"
-													class="w-[25%] border border-slate-800 px-3 py-3 text-center font-bold tracking-wide uppercase"
+													class="border border-slate-800 px-3 py-3 text-center font-bold tracking-wide uppercase"
 												>
 													Establecimiento
 												</th>
 											</tr>
 
 											<tr>
-												<th
-													class="w-[9%] border border-slate-800 px-2 py-2 text-center font-semibold"
-												>
+												<th class="border border-slate-800 px-2 py-2 text-center font-semibold">
 													En Núm.
 												</th>
 
-												<th
-													class="w-[12%] border border-slate-800 px-2 py-2 text-center font-semibold"
-												>
+												<th class="border border-slate-800 px-2 py-2 text-center font-semibold">
 													En Letras
 												</th>
 
-												<th
-													class="w-[7%] border border-slate-800 px-2 py-2 text-center font-semibold"
-												>
+												<th class="border border-slate-800 px-2 py-2 text-center font-semibold">
 													Folio
 												</th>
 
-												<th
-													class="w-[8%] border border-slate-800 px-2 py-2 text-center font-semibold"
-												>
+												<th class="border border-slate-800 px-2 py-2 text-center font-semibold">
 													Fecha
 												</th>
 											</tr>
 										</thead>
 
 										<tbody>
-											{#each year.rows as row (row.subjectId)}
-												<tr class="h-12">
+											{#each visibleRows(year) as row, index (row.subjectId)}
+												<tr
+													class="h-12"
+													class:bg-indigo-100={dropTarget === row.subjectId &&
+														orderDraft?.yearLevel === year.yearLevel}
+													class:opacity-50={draggedSubject === row.subjectId}
+													ondragover={(event) => dragOver(event, year.yearLevel, row.subjectId)}
+													ondrop={(event) => dropSubject(event, year.yearLevel, row.subjectId)}
+												>
 													<td class="border border-slate-800 px-3 py-2 font-semibold uppercase">
-														{row.name}
+														<div class="flex items-center gap-2">
+															{#if orderDraft?.yearLevel === year.yearLevel}
+																<div class="flex shrink-0 items-center gap-1 font-sans">
+																	<button
+																		type="button"
+																		draggable="true"
+																		disabled={savingOrder}
+																		aria-label={`Arrastrar ${row.name}`}
+																		title="Arrastrar materia"
+																		ondragstart={(event) =>
+																			startDrag(event, year.yearLevel, row.subjectId)}
+																		ondragend={endDrag}
+																		class="cursor-grab rounded p-1 text-indigo-700 hover:bg-indigo-100 active:cursor-grabbing disabled:opacity-50"
+																	>
+																		<svg
+																			aria-hidden="true"
+																			viewBox="0 0 24 24"
+																			class="size-5"
+																			fill="currentColor"
+																		>
+																			<circle cx="9" cy="5" r="1.7" /><circle
+																				cx="15"
+																				cy="5"
+																				r="1.7"
+																			/>
+																			<circle cx="9" cy="12" r="1.7" /><circle
+																				cx="15"
+																				cy="12"
+																				r="1.7"
+																			/>
+																			<circle cx="9" cy="19" r="1.7" /><circle
+																				cx="15"
+																				cy="19"
+																				r="1.7"
+																			/>
+																		</svg>
+																	</button>
+																	<div class="flex flex-col">
+																		<button
+																			type="button"
+																			aria-label={`Subir ${row.name}`}
+																			disabled={savingOrder || index === 0}
+																			onclick={() =>
+																				moveSubject(
+																					row.subjectId,
+																					orderDraft?.ids[index - 1] ?? ''
+																				)}
+																			class="rounded px-2 text-sm leading-6 text-indigo-800 hover:bg-indigo-100 disabled:opacity-30"
+																			>↑</button
+																		>
+																		<button
+																			type="button"
+																			aria-label={`Bajar ${row.name}`}
+																			disabled={savingOrder || index === year.rows.length - 1}
+																			onclick={() =>
+																				moveSubject(
+																					row.subjectId,
+																					orderDraft?.ids[index + 1] ?? ''
+																				)}
+																			class="rounded px-2 text-sm leading-6 text-indigo-800 hover:bg-indigo-100 disabled:opacity-30"
+																			>↓</button
+																		>
+																	</div>
+																</div>
+															{/if}
+															<span class="min-w-0">{row.name}</span>
+														</div>
 													</td>
 
 													<td
@@ -545,7 +807,7 @@
 															aria-label={`Fecha de ${row.name}`}
 															title={formatDate(row.accreditation?.accreditedAt)}
 															bind:value={dateDrafts[row.subjectId]}
-															class="w-full bg-transparent px-1 py-2 text-center text-[12px] transition outline-none focus:bg-amber-50"
+															class="w-full min-w-0 bg-transparent px-1 py-2 text-left font-sans text-[13px] tabular-nums scheme-light transition outline-none focus:bg-amber-50"
 														/>
 													</td>
 

@@ -32,6 +32,7 @@ const routePermissions: Record<string, RoleCode[]> = {
 	'/correlatividades': FULL_ACCESS_ROLES,
 	'/asistencia': FULL_ACCESS_ROLES,
 	'/inscripciones': FULL_ACCESS_ROLES,
+	'/preceptor/libro-matriz': ['SECRETARIA'],
 	'/preceptor': ['PRECEPTOR'],
 	'/docente': ['DOCENTE']
 };

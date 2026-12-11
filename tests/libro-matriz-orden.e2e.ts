@@ -15,14 +15,14 @@ async function createFixture() {
 	const tag = randomUUID().slice(0, 12);
 	return prisma.$transaction(async (tx) => {
 		const role = await tx.role.upsert({
-			where: { code: 'PRECEPTOR' },
-			create: { code: 'PRECEPTOR', name: 'Preceptor prueba' },
+			where: { code: 'SECRETARIA' },
+			create: { code: 'SECRETARIA', name: 'Secretaría prueba' },
 			update: {}
 		});
 		await tx.permission.upsert({
-			where: { roleCode_entity: { roleCode: 'PRECEPTOR', entity: 'STUDENT' } },
+			where: { roleCode_entity: { roleCode: 'SECRETARIA', entity: 'STUDENT' } },
 			create: {
-				roleCode: 'PRECEPTOR',
+				roleCode: 'SECRETARIA',
 				entity: 'STUDENT',
 				canRead: true,
 				canUpdate: true,
@@ -62,7 +62,7 @@ async function createFixture() {
 		const actor = await tx.user.create({
 			data: {
 				email: `matrix-actor-${tag}@example.test`,
-				firstName: 'Preceptor',
+				firstName: 'Secretaría',
 				lastName: 'Prueba',
 				passwordHash: 'sin-login'
 			}
@@ -74,7 +74,7 @@ async function createFixture() {
 			data: {
 				userId: actor.id,
 				tokenHash: token,
-				activeRole: 'PRECEPTOR',
+				activeRole: 'SECRETARIA',
 				expiresAt: new Date(Date.now() + 3600000)
 			}
 		});
@@ -182,6 +182,128 @@ test.describe('Libro Matriz: orden manual', () => {
 	test.afterAll(async () => {
 		await prisma.$disconnect();
 	});
+
+	test('Libro Matriz: solo Secretaría activa, incluso ante acceso directo y acciones POST', async ({
+		browser
+	}) => {
+		const d = fixture!;
+		const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		try {
+			await context.addCookies([
+				{ name: 'session', value: d.token, url: origin, httpOnly: true, sameSite: 'Lax' }
+			]);
+			const page = await context.newPage();
+			const list = `${origin}/preceptor/libro-matriz`;
+			const detail = `${list}/${d.student.id}`;
+			const other = `${list}/${d.otherStudent.id}`;
+			const link = page.getByTestId('desktop-sidebar').locator('a[href="/preceptor/libro-matriz"]');
+			expect((await page.goto(list))?.status()).toBe(200);
+			await expect(link).toHaveCount(1);
+			expect((await page.request.get(detail)).status()).toBe(200);
+			expect((await page.request.get(other)).status()).toBe(403);
+			const before = await prisma.student.findUniqueOrThrow({ where: { id: d.student.id } });
+			const roles = [
+				'PRECEPTOR',
+				'SUPERADMIN',
+				'DIRECTOR',
+				'APODERADO',
+				'DOCENTE',
+				'ALUMNO',
+				'FINANZAS',
+				'LIQUIDADOR',
+				'SIN_TIPO'
+			] as const;
+			for (const code of roles) {
+				const role = await prisma.role.upsert({
+					where: { code },
+					create: { code, name: code },
+					update: {}
+				});
+				await prisma.userRole.create({ data: { userId: d.actor.id, roleId: role.id } });
+				await prisma.session.updateMany({
+					where: { tokenHash: d.token },
+					data: { activeRole: code }
+				});
+				// Conserva SECRETARIA asignada: solo el contexto activo debe autorizar.
+				for (const url of [list, detail]) {
+					const response = await page.request.get(url, { maxRedirects: 0 });
+					expect(response.status(), `${code}: GET ${url}`).toBe(303);
+					expect(response.headers()['location']).toBe('/');
+				}
+				for (const url of [
+					`${list}?/assignPlan`,
+					`${list}?/updateYearMembership`,
+					`${detail}?/saveHeader`,
+					`${detail}?/saveOrder`,
+					`${detail}?/saveGrades`
+				]) {
+					const form = {
+						studentId: d.student.id,
+						planText: 'No debe guardarse'
+					};
+
+					const response = await page.request.post(url, {
+						maxRedirects: 0,
+						headers: {
+							origin,
+							accept: 'text/html'
+						},
+						form
+					});
+
+					expect(response.status(), `${code}: POST HTML ${url}`).toBe(303);
+
+					expect(response.headers()['location']).toBe('/');
+
+					const jsonResponse = await page.request.post(url, {
+						maxRedirects: 0,
+						headers: {
+							origin,
+							accept: 'application/json'
+						},
+						form
+					});
+
+					expect(jsonResponse.status()).toBe(200);
+
+					expect(await jsonResponse.json()).toMatchObject({
+						type: 'redirect',
+						status: 303,
+						location: '/'
+					});
+				}
+				if (code === 'PRECEPTOR') {
+					expect((await page.goto(`${origin}/preceptor`))?.status()).toBe(200);
+					await expect(link).toHaveCount(0);
+					await expect(
+						page
+							.getByTestId('desktop-sidebar')
+							.locator('a[href="/preceptor/planillas-calificaciones"]')
+					).toHaveCount(1);
+				}
+			}
+			expect(await prisma.student.findUniqueOrThrow({ where: { id: d.student.id } })).toEqual(
+				before
+			);
+			expect(
+				await prisma.subjectAccreditation.findUniqueOrThrow({ where: { id: d.accreditation.id } })
+			).toEqual(d.accreditation);
+			expect(await prisma.matrixBookYearOrder.count({ where: { studentId: d.student.id } })).toBe(
+				0
+			);
+			expect(
+				await prisma.matrixBookStudentYears.count({ where: { studentId: d.student.id } })
+			).toBe(0);
+			await prisma.session.updateMany({
+				where: { tokenHash: d.token },
+				data: { activeRole: 'SECRETARIA' }
+			});
+			expect((await page.goto(detail))?.status()).toBe(200);
+		} finally {
+			await context.close();
+		}
+	});
+
 	for (const viewport of [
 		{ name: 'desktop', width: 1440, height: 900 },
 		{ name: 'tablet', width: 820, height: 1180 },

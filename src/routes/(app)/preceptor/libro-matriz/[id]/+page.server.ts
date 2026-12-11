@@ -10,29 +10,29 @@ import type { Actions, PageServerLoad } from './$types';
 import { prisma } from '$lib/server/db/prisma';
 import { requireRole } from '$lib/server/auth/authorization';
 import { requirePermission } from '$lib/server/auth/permissions-granular';
-import { requireStudentAccess } from '$lib/server/auth/student-access';
+import { requireMatrixBookStudentAccess } from '$lib/server/auth/matrix-book-access';
 import { getMatrixBook } from '$lib/server/academic/matrix-book-service';
 
 async function requireMatrixBookManagement(user: App.Locals['user'], studentId: string) {
-	if (!user || user.activeRole !== 'PRECEPTOR') {
+	if (!user || user.activeRole !== 'SECRETARIA') {
 		throw error(403, 'No tenés permiso para administrar el Libro Matriz');
 	}
 
-	requireRole(user, ['PRECEPTOR']);
+	requireRole(user, ['SECRETARIA']);
 	await requirePermission(user, 'STUDENT', 'update');
-	await requireStudentAccess(user, studentId);
+	await requireMatrixBookStudentAccess(user, studentId);
 
 	return user;
 }
 
-export const load: PageServerLoad = async ({ params, locals }) => {
-	if (!locals.user || locals.user.activeRole !== 'PRECEPTOR') {
+export const load: PageServerLoad = async ({ params, locals, url }) => {
+	if (!locals.user || locals.user.activeRole !== 'SECRETARIA') {
 		throw error(403, 'No tenés permiso para acceder al Libro Matriz');
 	}
 
-	requireRole(locals.user, ['PRECEPTOR']);
+	requireRole(locals.user, ['SECRETARIA']);
 	await requirePermission(locals.user, 'STUDENT', 'read');
-	await requireStudentAccess(locals.user, params.id);
+	await requireMatrixBookStudentAccess(locals.user, params.id);
 
 	const matrix = await getMatrixBook(params.id);
 
@@ -40,8 +40,16 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		throw error(404, 'Alumno no encontrado');
 	}
 
+	const listParams = new URLSearchParams();
+
+	for (const key of ['careerId', 'year', 'locationId', 'q']) {
+		const value = url.searchParams.get(key);
+		if (value) listParams.set(key, value);
+	}
+
 	return {
-		matrix
+		matrix,
+		listQuery: listParams.toString()
 	};
 };
 

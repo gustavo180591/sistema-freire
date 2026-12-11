@@ -243,7 +243,7 @@
 					label: 'Libro Matriz',
 					href: '/preceptor/libro-matriz',
 					icon: 'book-open',
-					roles: ['PRECEPTOR']
+					roles: ['SECRETARIA']
 				},
 				{
 					label: 'Planes de estudio',

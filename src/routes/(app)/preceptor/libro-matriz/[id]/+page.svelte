@@ -3,11 +3,16 @@
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { moveMatrixSubject, orderMatrixRows } from '$lib/academic/matrix-book-order';
 	import { resolve } from '$app/paths';
+
 	import { formatDni } from '$lib/utils/dni';
 	import { formatGradeInWords } from '$lib/utils/grade-in-words';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData | null } = $props();
+	const listQuery = $derived(data.listQuery);
+	function detailAction(action: string) {
+		return `?/${action}${listQuery ? `&${listQuery}` : ''}`;
+	}
 
 	function formatDate(value: string | Date | null | undefined): string {
 		if (!value) return '';
@@ -192,6 +197,404 @@
 	let orderFeedback = $state('');
 	let orderNetworkError = $state('');
 
+	async function printMatrixYear(year: MatrixYear) {
+		if (orderDraft || savingOrder) return;
+
+		const savedGrades = createGradeDrafts();
+		const savedFolios = createFolioDrafts();
+		const savedDates = createDateDrafts();
+		const savedEstablishments = createOtherEstablishmentDrafts();
+
+		const hasUnsavedChanges = year.rows.some(
+			({ subjectId }) =>
+				(gradeDrafts[subjectId] ?? '') !== (savedGrades[subjectId] ?? '') ||
+				(folioDrafts[subjectId] ?? '') !== (savedFolios[subjectId] ?? '') ||
+				(dateDrafts[subjectId] ?? '') !== (savedDates[subjectId] ?? '') ||
+				(otherEstablishmentDrafts[subjectId] ?? '') !== (savedEstablishments[subjectId] ?? '')
+		);
+
+		if (
+			hasUnsavedChanges &&
+			!window.confirm(
+				'Hay cambios sin guardar. Se imprimirán únicamente los datos guardados. ¿Continuar?'
+			)
+		) {
+			return;
+		}
+
+		const preview = window.open('', '_blank', 'width=1200,height=850');
+
+		if (!preview) {
+			window.alert('Permití las ventanas emergentes para imprimir el Libro Matriz.');
+			return;
+		}
+
+		preview.opener = null;
+
+		const doc = preview.document;
+		const student = data.matrix.student;
+
+		doc.documentElement.lang = 'es-AR';
+		doc.title = `Libro Matriz - ${student.lastName} - ${yearLabel(year.yearLevel)}`;
+
+		const style = doc.createElement('style');
+
+		style.textContent = `
+        @page {
+            size: A4 landscape;
+            margin: 8mm;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 12px;
+            color: #000;
+            background: #fff;
+            font-family: "Times New Roman", serif;
+            font-size: 10pt;
+        }
+
+        .matrix-print-sheet {
+            display: flow-root;
+            width: 280mm;
+            margin: 0 auto;
+        }
+
+        .institutional-letterhead {
+            display: block;
+            width: 100%;
+            max-height: 29mm;
+            object-fit: contain;
+            margin: 0 auto 2mm;
+        }
+
+        h1, h2, h3 {
+            text-align: center;
+            margin: 1mm 0;
+        }
+
+        h1 { font-size: 13pt; }
+        h2 { font-size: 12pt; }
+        h3 {
+            font-size: 11pt;
+            letter-spacing: 1.5px;
+        }
+
+        .student-data {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1mm 5mm;
+            margin: 2mm 0;
+            font-size: 9pt;
+            line-height: 1.2;
+        }
+
+        .student-data p {
+            margin: 0;
+            border-bottom: 0.5pt solid #555;
+            padding: 0.7mm 0;
+            overflow-wrap: anywhere;
+        }
+
+        .academic-year {
+            text-align: right;
+            margin: 1mm 0;
+            font-weight: bold;
+            font-size: 9pt;
+        }
+
+        table {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+            font-size: 9pt;
+            line-height: 1.15;
+        }
+
+        th, td {
+            border: 0.6pt solid #222;
+            padding: 1.15mm 1mm;
+            vertical-align: middle;
+            overflow-wrap: anywhere;
+        }
+
+        th {
+            text-align: center;
+            font-weight: bold;
+        }
+
+        tbody td {
+            text-align: center;
+        }
+
+        tbody td:first-child {
+            text-align: left;
+            font-weight: bold;
+        }
+
+        tbody td:last-child {
+            text-align: left;
+        }
+
+        tbody tr {
+            height: 5.5mm;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        thead {
+            display: table-header-group;
+        }
+
+        .toolbar {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .toolbar button {
+            padding: 9px 18px;
+            border: 1px solid #5b21b6;
+            border-radius: 8px;
+            background: white;
+            color: #5b21b6;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .toolbar button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .notice {
+            text-align: center;
+            font-size: 9pt;
+            font-weight: bold;
+            margin: 1mm 0;
+        }
+
+        @media print {
+            html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white;
+            }
+
+            .toolbar {
+                display: none !important;
+            }
+
+            .matrix-print-sheet {
+                margin: 0 auto;
+            }
+        }
+`;
+
+		doc.head.appendChild(style);
+		doc.body.replaceChildren();
+
+		function append<K extends keyof HTMLElementTagNameMap>(
+			parent: HTMLElement,
+			tag: K,
+			value?: string
+		): HTMLElementTagNameMap[K] {
+			const element = doc.createElement(tag);
+
+			if (value !== undefined) {
+				element.textContent = value;
+			}
+
+			parent.appendChild(element);
+
+			return element;
+		}
+
+		const toolbar = append(doc.body, 'div');
+		toolbar.className = 'toolbar';
+
+		const printButton = append(toolbar, 'button', 'Imprimir / Guardar PDF');
+		printButton.disabled = true;
+		printButton.onclick = () => preview.print();
+
+		const closeButton = append(toolbar, 'button', 'Cerrar');
+		closeButton.onclick = () => preview.close();
+
+		const letterhead = append(doc.body, 'img');
+
+		letterhead.className = 'institutional-letterhead';
+		letterhead.alt = 'Membrete institucional Paulo Freire';
+
+		letterhead.src = new URL(resolve('/api/institution/letterhead'), window.location.origin).href;
+		append(doc.body, 'h2', 'LIBRO MATRIZ');
+
+		const header = append(doc.body, 'div');
+		header.className = 'student-data';
+
+		append(
+			header,
+			'p',
+			`Alumno: ${student.lastName.toUpperCase()}, ${student.firstName.toUpperCase()}`
+		);
+		append(header, 'p', `DNI: ${formatDni(student.dni)}`);
+		append(header, 'p', `Lugar de nacimiento: ${student.birthPlace ?? ''}`);
+
+		const birth = birthDateParts(student.birthDate);
+
+		append(
+			header,
+			'p',
+			`Fecha de nacimiento: ${birth.day ? `${birth.day} de ${birth.month} de ${birth.year}` : ''}`
+		);
+
+		append(header, 'p', `Ingresó con certificado de: ${student.entryCertificateTitle ?? ''}`);
+		append(header, 'p', `Expedido por: ${student.entryCertificateIssuer ?? ''}`);
+		append(header, 'p', `Carrera: ${student.career.name}`);
+		append(header, 'p', `Plan: ${student.studyPlan?.code ?? ''}`);
+		append(header, 'p', `Sede: ${student.location?.name ?? ''}`);
+
+		if (data.matrix.curriculumSource === 'CAREER_REFERENCE') {
+			const notice = append(doc.body, 'p', 'Referencia curricular — sin plan de estudios asignado');
+			notice.className = 'notice';
+		}
+
+		append(doc.body, 'h3', yearLabel(year.yearLevel));
+
+		const academicYear = append(doc.body, 'div', `AÑO: ${academicYearLabel(year.rows)}`);
+
+		academicYear.className = 'academic-year';
+
+		const table = append(doc.body, 'table');
+		const colgroup = append(table, 'colgroup');
+
+		for (const width of [33, 9, 12, 8, 15, 23]) {
+			append(colgroup, 'col').style.width = `${width}%`;
+		}
+
+		const thead = append(table, 'thead');
+		const firstHeader = append(thead, 'tr');
+
+		append(firstHeader, 'th', 'Asignaturas').rowSpan = 2;
+		append(firstHeader, 'th', 'Calificaciones').colSpan = 4;
+		append(firstHeader, 'th', 'Establecimiento').rowSpan = 2;
+
+		const secondHeader = append(thead, 'tr');
+
+		for (const label of ['En Núm.', 'En Letras', 'Folio', 'Fecha']) {
+			append(secondHeader, 'th', label);
+		}
+
+		const tbody = append(table, 'tbody');
+
+		for (const row of year.rows) {
+			const tr = append(tbody, 'tr');
+			const accreditation = row.accreditation;
+
+			const date = dateInputValue(accreditation?.accreditedAt).split('-').reverse().join('/');
+
+			const establishment =
+				accreditation?.establishment ??
+				(accreditation && !isEquivalenceFolio(accreditation.folio ?? '')
+					? 'ISFD "Paulo Freire" 1117'
+					: '');
+
+			const values = [
+				row.name.toUpperCase(),
+				formatGrade(accreditation?.grade),
+				accreditation?.gradeInWords ?? '',
+				accreditation?.folio ?? '',
+				date,
+				[establishment, accreditation?.officialReference].filter(Boolean).join(' — ')
+			];
+
+			for (const value of values) {
+				append(tr, 'td', value);
+			}
+		}
+
+		for (let i = year.rows.length; i < 12; i++) {
+			const tr = append(tbody, 'tr');
+
+			for (let j = 0; j < 6; j++) {
+				append(tr, 'td', '');
+			}
+		}
+
+		try {
+			await letterhead.decode();
+		} catch {
+			preview.close();
+
+			window.alert('No se pudo cargar el membrete institucional. Volvé a intentar la impresión.');
+
+			return;
+		}
+
+		if (preview.closed) return;
+
+		// Agrupar todo el documento, excepto los controles.
+		const sheet = append(doc.body, 'div');
+		sheet.className = 'matrix-print-sheet';
+
+		for (const child of Array.from(doc.body.children)) {
+			if (child !== toolbar && child !== sheet) {
+				sheet.appendChild(child);
+			}
+		}
+
+		await doc.fonts.ready;
+
+		if (preview.closed) return;
+
+		// A4 horizontal: 297 x 210 mm.
+		// Margenes de 8 mm: area disponible 281 x 194 mm.
+		// Reservamos un pequeño margen de seguridad.
+		const mmToPx = 96 / 25.4;
+		const maxWidth = 280 * mmToPx;
+		const maxHeight = 192 * mmToPx;
+
+		const bounds = sheet.getBoundingClientRect();
+
+		const scale = Math.min(1, maxWidth / bounds.width, maxHeight / bounds.height);
+
+		if (scale < 0.999) {
+			if (!CSS.supports('zoom', String(scale))) {
+				window.alert('El navegador no admite el ajuste automatico. Utiliza Chrome o Chromium.');
+				return;
+			}
+
+			sheet.style.setProperty('zoom', String(Math.floor(scale * 1000) / 1000));
+		}
+
+		// Verificar el tamaño efectivo después del ajuste.
+		const fitted = sheet.getBoundingClientRect();
+
+		if (fitted.height > maxHeight + 1 || fitted.width > maxWidth + 1) {
+			window.alert('No fue posible ajustar el documento a una sola hoja A4.');
+			return;
+		}
+
+		if (
+			scale < 0.75 &&
+			!window.confirm(
+				'Para imprimir todas las materias en una sola hoja se reducira el tamaño del texto. ¿Continuar?'
+			)
+		) {
+			preview.close();
+			return;
+		}
+
+		printButton.disabled = false;
+
+		preview.focus();
+		preview.print();
+	}
+
 	function startOrdering(year: MatrixYear) {
 		const planId = data.matrix.student.studyPlanId;
 		if (!planId || savingOrder || orderDraft) return;
@@ -292,7 +695,7 @@
 		<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
 			<div>
 				<a
-					href={resolve('/preceptor/libro-matriz')}
+					href={`${resolve('/preceptor/libro-matriz')}${listQuery ? `?${listQuery}` : ''}`}
 					class="text-sm font-semibold text-indigo-300 transition hover:text-indigo-200"
 				>
 					← Volver al Libro Matriz
@@ -316,7 +719,7 @@
 				<div class="mt-3 w-full rounded-2xl border border-slate-700 bg-slate-900 p-5 sm:w-[520px]">
 					<form
 						method="POST"
-						action="?/saveHeader"
+						action={detailAction('saveHeader')}
 						class="space-y-4"
 						onsubmit={(event) => {
 							if (orderDraft) event.preventDefault();
@@ -567,7 +970,7 @@
 								{#if orderDraft?.yearLevel === year.yearLevel}
 									<form
 										method="POST"
-										action="?/saveOrder"
+										action={detailAction('saveOrder')}
 										id={`matrix-order-${year.yearLevel}`}
 										use:enhance={enhanceOrder}
 									>
@@ -583,7 +986,7 @@
 								{/if}
 								<form
 									method="POST"
-									action="?/saveGrades"
+									action={detailAction('saveGrades')}
 									onsubmit={(event) => {
 										if (orderDraft) event.preventDefault();
 									}}
@@ -624,6 +1027,34 @@
 											class="rounded-lg border border-slate-400 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-200 disabled:opacity-50"
 										>
 											Guardar notas
+										</button>
+
+										<button
+											type="button"
+											disabled={!!orderDraft || savingOrder}
+											onclick={() => printMatrixYear(year)}
+											title="Imprimir las notas guardadas de este año"
+											class="inline-flex items-center gap-2 rounded-lg border border-violet-800 bg-white px-4 py-2 text-sm font-semibold text-violet-800 transition hover:bg-violet-50 disabled:opacity-50"
+										>
+											<svg
+												xmlns="http://www.w3.org/2000/svg"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+												class="size-4"
+												aria-hidden="true"
+											>
+												<path d="M6 9V2h12v7" />
+												<path
+													d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"
+												/>
+												<path d="M6 14h12v8H6z" />
+											</svg>
+
+											Imprimir
 										</button>
 									</div>
 									{#if orderDraft?.yearLevel === year.yearLevel}

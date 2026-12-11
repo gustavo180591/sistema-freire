@@ -38,6 +38,12 @@ export async function listMatrixBookStudents(filters: MatrixBookStudentFilters) 
 			lastName: true,
 			status: true,
 			currentYear: true,
+			locationId: true,
+			location: { select: { id: true, name: true } },
+			matrixBookStudentYears: {
+				where: { careerId },
+				select: { yearLevels: true, version: true }
+			},
 			career: {
 				select: {
 					id: true,
@@ -54,8 +60,7 @@ export async function listMatrixBookStudents(filters: MatrixBookStudentFilters) 
 				}
 			}
 		},
-		orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-		take: 250
+		orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }]
 	});
 }
 

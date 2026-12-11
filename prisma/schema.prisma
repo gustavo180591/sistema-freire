@@ -156,6 +156,8 @@ model Career {
   classSchedules      ClassSchedule[]
   evaluations         Evaluation[]
 
+  matrixBookStudentYears MatrixBookStudentYears[]
+
   @@index([active])
   @@map("careers")
 }
@@ -233,6 +235,8 @@ model Student {
   location                Location?                 @relation(fields: [locationId], references: [id], onDelete: Restrict)
   enrollments             SubjectEnrollment[]
   matrixBookYearOrders MatrixBookYearOrder[]
+
+  matrixBookStudentYears MatrixBookStudentYears[]
 
   @@index([lastName, firstName])
   @@index([locationId])
@@ -2285,4 +2289,20 @@ model MatrixBookYearOrder {
   @@id([studentId, studyPlanId, yearLevel])
   @@index([studyPlanId])
   @@map("matrix_book_year_orders")
+}
+
+
+// Listados operativos del Libro Matriz; no representan inscripciones académicas.
+model MatrixBookStudentYears {
+  studentId  String
+  careerId   String
+  yearLevels Int[]
+  version    Int      @default(1)
+  updatedAt  DateTime @updatedAt
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  career     Career   @relation(fields: [careerId], references: [id], onDelete: Restrict)
+
+  @@id([studentId, careerId])
+  @@index([careerId])
+  @@map("matrix_book_student_years")
 }

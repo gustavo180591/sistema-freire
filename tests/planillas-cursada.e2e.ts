@@ -47,6 +47,25 @@ async function createFixture() {
 				trainingField: 'ESPECIFICA'
 			}
 		});
+		await tx.careerLocation.create({ data: { careerId: career.id, locationId: location.id } });
+		const uncommissionedSubject = await tx.subject.create({
+			data: {
+				code: `E2E-${tag}-NO-COMMISSION`,
+				name: 'Materia de primero sin comisión',
+				yearLevel: 1,
+				subjectType: 'CAREER_SPECIFIC',
+				trainingField: 'ESPECIFICA'
+			}
+		});
+		const plan = await tx.studyPlan.create({
+			data: { careerId: career.id, name: 'Plan curricular ficticio', version: '1', isDefault: true }
+		});
+		await tx.planSubject.createMany({
+			data: [
+				{ planId: plan.id, subjectId: uncommissionedSubject.id, sortOrder: 1 },
+				{ planId: plan.id, subjectId: subject.id, sortOrder: 2 }
+			]
+		});
 		const term = await tx.academicTerm.create({
 			data: {
 				code: `E2E-${tag}`,
@@ -141,6 +160,8 @@ async function createFixture() {
 			location,
 			career,
 			subject,
+			uncommissionedSubject,
+			plan,
 			term,
 			token
 		};
@@ -166,6 +187,15 @@ test.describe('Planillas de cursada: navegación y guardado', () => {
 			await tx.evaluation.delete({ where: { id: d.evaluation.id } });
 			await tx.student.delete({ where: { id: d.student.id } });
 			await tx.subjectCommission.delete({ where: { id: d.commission.id } });
+			await tx.subjectCommission.deleteMany({
+				where: { subjectId: d.uncommissionedSubject.id, careerId: d.career.id }
+			});
+			await tx.planSubject.deleteMany({ where: { planId: d.plan.id } });
+			await tx.studyPlan.delete({ where: { id: d.plan.id } });
+			await tx.careerLocation.deleteMany({
+				where: { careerId: d.career.id, locationId: d.location.id }
+			});
+			await tx.subject.delete({ where: { id: d.uncommissionedSubject.id } });
 			await tx.subject.delete({ where: { id: d.subject.id } });
 			await tx.academicTerm.delete({ where: { id: d.term.id } });
 			await tx.career.delete({ where: { id: d.career.id } });
@@ -183,6 +213,145 @@ test.describe('Planillas de cursada: navegación y guardado', () => {
 		{ name: 'tablet', width: 820, height: 1180 },
 		{ name: 'mobile', width: 390, height: 844 }
 	]) {
+		test(`${viewport.name}: regulariza una materia sin comisión dentro de su sede`, async ({
+			browser
+		}, testInfo) => {
+			const d = fixture!;
+			const entities = ['SUBJECT_ENROLLMENT', 'SUBJECT_COMMISSION'];
+			const previous = await prisma.permission.findMany({
+				where: { roleCode: 'PRECEPTOR', entity: { in: entities } }
+			});
+			const context = await browser.newContext({
+				viewport: { width: viewport.width, height: viewport.height }
+			});
+			try {
+				for (const entity of entities)
+					await prisma.permission.upsert({
+						where: { roleCode_entity: { roleCode: 'PRECEPTOR', entity } },
+						create: {
+							roleCode: 'PRECEPTOR',
+							entity,
+							canRead: true,
+							canCreate: false,
+							canUpdate: false,
+							canDelete: false
+						},
+						update: { canRead: true, canCreate: false }
+					});
+				await context.addCookies([
+					{ name: 'session', value: d.token, url: origin, httpOnly: true, sameSite: 'Lax' }
+				]);
+				const page = await context.newPage();
+				const endpoint = `${origin}/preceptor/planillas-calificaciones/regularizar-comision`;
+				const input = {
+					careerId: d.career.id,
+					subjectId: d.uncommissionedSubject.id,
+					locationId: d.location.id,
+					planId: d.plan.id,
+					termId: d.term.id,
+					maxCapacity: 40
+				};
+				const send = (data = input) => page.request.post(endpoint, { headers: { origin }, data });
+				await page.goto(
+					`${origin}/preceptor/planillas-calificaciones?${new URLSearchParams({ career: `career:${d.career.id}`, year: '1' })}`
+				);
+				const button = page.getByTestId(`course-catalog-regularize-${d.uncommissionedSubject.id}`);
+				await button.click();
+				const modal = page.getByRole('dialog', { name: 'Regularizar comisión' });
+				await expect(modal.getByRole('alert')).toContainText('No tenés permiso');
+				expect((await send()).status()).toBe(403);
+				await prisma.permission.update({
+					where: { roleCode_entity: { roleCode: 'PRECEPTOR', entity: 'SUBJECT_ENROLLMENT' } },
+					data: { canCreate: true }
+				});
+				await modal.getByRole('button', { name: 'Cerrar', exact: true }).click();
+				await button.click();
+				const preview = await page.request.get(
+					`${endpoint}?${new URLSearchParams({ careerId: input.careerId, subjectId: input.subjectId })}`
+				);
+				expect(preview.ok()).toBe(true);
+				const { options } = await preview.json();
+				const index = options.findIndex(
+					(o: { locationId: string; planId: string; termId: string }) =>
+						o.locationId === d.location.id && o.planId === d.plan.id && o.termId === d.term.id
+				);
+				expect(index).toBeGreaterThanOrEqual(0);
+				const choice = modal.getByLabel('Sede, plan y ciclo lectivo');
+				await choice.selectOption(String(index));
+				expect((await send({ ...input, locationId: 'sede-no-autorizada' })).status()).toBe(403);
+				expect((await send({ ...input, planId: 'plan-no-autorizado' })).status()).toBe(403);
+				expect(
+					(
+						await page.request.post(endpoint, {
+							headers: { origin: 'https://example.invalid' },
+							data: input
+						})
+					).status()
+				).toBe(403);
+				await modal.getByLabel('Confirmo la sede, plan y ciclo seleccionados.').check();
+				await page.screenshot({ path: testInfo.outputPath('regularizar.png'), fullPage: true });
+				await modal.getByRole('button', { name: 'Confirmar y abrir planilla' }).click();
+				await expect(
+					page.getByRole('button', { name: 'Gestionar alumnos', exact: true })
+				).toBeVisible();
+				const commissions = await prisma.subjectCommission.findMany({
+					where: {
+						subjectId: input.subjectId,
+						careerId: input.careerId,
+						locationId: input.locationId,
+						academicTermId: input.termId
+					}
+				});
+				expect(commissions).toHaveLength(1);
+				const commission = commissions[0];
+				expect(commission).toMatchObject({
+					studyPlanId: d.plan.id,
+					teacherId: null,
+					currentEnrolled: 0,
+					maxCapacity: 40,
+					active: true
+				});
+				await expect(page).toHaveURL(new RegExp(`commissionId=${commission.id}`));
+				expect(
+					await prisma.subjectEnrollment.count({ where: { commissionId: commission.id } })
+				).toBe(0);
+				const repeated = await send();
+				expect(repeated.ok()).toBe(true);
+				expect(await repeated.json()).toEqual({ commissionId: commission.id, created: false });
+				expect(
+					await prisma.auditLog.count({
+						where: { entityId: commission.id, action: 'CREATE', userId: d.actor.id }
+					})
+				).toBe(1);
+				await prisma.subjectCommission.update({
+					where: { id: commission.id },
+					data: { active: false }
+				});
+				expect((await send()).status()).toBe(409);
+				expect(
+					await prisma.subjectCommission.count({
+						where: { subjectId: input.subjectId, careerId: input.careerId }
+					})
+				).toBe(1);
+			} finally {
+				await context.close();
+				for (const entity of entities) {
+					const old = previous.find((p) => p.entity === entity);
+					if (old)
+						await prisma.permission.update({
+							where: { roleCode_entity: { roleCode: 'PRECEPTOR', entity } },
+							data: {
+								canRead: old.canRead,
+								canCreate: old.canCreate,
+								canUpdate: old.canUpdate,
+								canDelete: old.canDelete
+							}
+						});
+					else await prisma.permission.deleteMany({ where: { roleCode: 'PRECEPTOR', entity } });
+				}
+			}
+		});
+
 		test(`${viewport.name}: carga, cancela, guarda y recupera las seis notas`, async ({
 			browser
 		}, testInfo) => {
@@ -196,6 +365,52 @@ test.describe('Planillas de cursada: navegación y guardado', () => {
 				]);
 				const page = await context.newPage();
 				const url = `${origin}/preceptor/planillas-calificaciones?commissionId=${encodeURIComponent(d.commission.id)}`;
+				await page.goto(`${origin}/preceptor/planillas-calificaciones`);
+				const careerLink = page.getByTestId(`course-catalog-career:${d.career.id}`);
+				await expect(careerLink).toBeVisible();
+				await careerLink.click();
+				await expect(page.getByTestId('course-catalog-year-1')).toHaveAttribute(
+					'aria-current',
+					'page'
+				);
+				await expect(page.getByTestId('course-catalog-year-1')).toContainText('1 materia');
+				await expect(page.getByTestId('course-catalog-year-1')).toContainText('0 con planilla');
+				await expect(
+					page.getByRole('heading', {
+						name: 'Materia de primero sin comisión',
+						level: 4,
+						exact: true
+					})
+				).toBeVisible();
+				await expect(
+					page.getByTestId(`course-catalog-unavailable-${d.uncommissionedSubject.id}`)
+				).toBeVisible();
+				await expect(page.getByTestId('course-catalog-year-2')).toContainText('1 con planilla');
+				await expect(page.getByTestId('course-catalog-year-4')).toBeVisible();
+				await page.getByTestId('course-catalog-year-2').click();
+				await expect(page.getByTestId('course-catalog-year-2')).toHaveAttribute(
+					'aria-current',
+					'page'
+				);
+				const commissionLink = page.getByTestId(`course-catalog-commission-${d.commission.id}`);
+				await expect
+					.poll(() => commissionLink.evaluate((el) => (el as HTMLAnchorElement).href))
+					.toBe(url);
+				await commissionLink.click();
+				await expect(page).toHaveURL(url);
+				await expect(page.getByRole('button', { name: 'Cargar notas', exact: true })).toBeVisible();
+				await page.getByTestId('course-catalog-back').click();
+				await expect(page.getByTestId('course-catalog-year-2')).toHaveAttribute(
+					'aria-current',
+					'page'
+				);
+				await expect(commissionLink).toBeVisible();
+				await page.reload();
+				await expect(page.getByTestId('course-catalog-year-2')).toHaveAttribute(
+					'aria-current',
+					'page'
+				);
+				await expect(commissionLink).toBeVisible();
 				await page.goto(url);
 				// El estilo de la planilla puede usar mayúsculas en los nombres.
 				const studentRow = page.getByRole('row').filter({ hasText: /ficticio, alumno/i });

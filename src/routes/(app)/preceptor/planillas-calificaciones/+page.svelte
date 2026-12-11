@@ -7,6 +7,10 @@
 	import { formatGradeInWords } from '$lib/utils/grade-in-words';
 	import { computeCourseSheetSixAverage } from '$lib/academic/course-sheet-six-average';
 	import type { ActionData, PageData } from './$types';
+	import RosterDialog from './RosterDialog.svelte';
+	import CourseSheetCatalog from './CourseSheetCatalog.svelte';
+	import { printCourseSheet } from '$lib/client/course-sheet-print';
+	import { resolve as resolvePrintPath } from '$app/paths';
 
 	let {
 		data,
@@ -27,6 +31,8 @@
 
 	let drafts = $state<Record<string, string>>({});
 	let editing = $state(false);
+	let rosterOpen = $state(false);
+	let printingSheet = $state(false);
 
 	const pendingConditionChanges = $derived.by(() => {
 		return (data.sheet?.rows ?? []).flatMap((student) => {
@@ -110,6 +116,65 @@
 			maximumFractionDigits: 2
 		});
 	}
+
+	async function printSavedSheet() {
+		const sheet = data.sheet;
+		if (
+			!sheet ||
+			printingSheet ||
+			pendingChanges.length ||
+			pendingConditionChanges.length ||
+			rosterOpen
+		)
+			return;
+		printingSheet = true;
+		try {
+			await printCourseSheet({
+				letterheadUrl: resolvePrintPath('/api/institution/letterhead'),
+				career: sheet.career,
+				metadata: [
+					['Materia', sheet.subject],
+					['Curso', `${sheet.yearLevel}.º año`],
+					['Comisión', sheet.commissionCode],
+					['Ciclo', String(sheet.academicYear ?? 'Sin definir')],
+					['Docente', sheet.teacher],
+					['Sede', sheet.location],
+					['Período', sheet.academicTerm],
+					['Alumnos', String(sheet.rows.length)]
+				],
+				rows: sheet.rows.map((student) => {
+					const average = columnSlots.some((slot) => student.editable[slot.key]?.conflict)
+						? null
+						: computeCourseSheetSixAverage(
+								columnSlots.map((slot) => student.editable[slot.key]?.value ?? '')
+							);
+					const notes = columnSlots.map((slot) => {
+						const cell = student.editable[slot.key];
+						return [
+							student.grades[slot.key],
+							!cell?.conflict ? formatSheetGradeWords(cell?.value ?? '') : null,
+							cell?.needsReconciliation ? 'Por vincular' : null
+						]
+							.filter(Boolean)
+							.join('\n');
+					});
+					return [
+						`${student.number}. ${student.fullName}`,
+						String(student.dni ?? '—'),
+						...notes,
+						formatNumber(average),
+						student.attendancePercent === null
+							? 'Sin registros'
+							: `${formatNumber(student.attendancePercent)} %${student.manualAttendancePercent !== null ? '\nManual' : ''}`,
+						`${student.condition}${student.conditionIsManual ? '\nManual' : ''}`
+					];
+				}),
+				unmapped: sheet.unmapped.map((evaluation) => `${evaluation.title} (${evaluation.type})`)
+			});
+		} finally {
+			printingSheet = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -128,34 +193,12 @@
 		</p>
 	</header>
 
-	<form
-		method="GET"
-		class="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:flex-row sm:items-end"
-	>
-		<div class="flex-1">
-			<label for="commissionId" class="mb-2 block text-sm font-medium"> Materia y comisión </label>
-			<select
-				id="commissionId"
-				name="commissionId"
-				required
-				class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white"
-			>
-				<option value="">Seleccioná una comisión</option>
-				{#each data.commissions as commission (commission.id)}
-					<option value={commission.id} selected={data.sheet?.commissionId === commission.id}>
-						{commission.label}
-					</option>
-				{/each}
-			</select>
-		</div>
-
-		<button
-			type="submit"
-			class="rounded-xl bg-indigo-600 px-6 py-3 font-semibold transition hover:bg-indigo-500"
-		>
-			Ver planilla
-		</button>
-	</form>
+	<CourseSheetCatalog
+		commissions={data.commissions}
+		curricula={data.curricula}
+		selectedCommissionId={data.sheet?.commissionId ?? null}
+		blocked={editing || rosterOpen || printingSheet}
+	/>
 
 	{#if data.sheet}
 		<section class="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-6">
@@ -213,29 +256,82 @@
 							: 'Activá la edición para cargar o corregir notas.'}
 					</p>
 
-					{#if !editing}
+					<div class="flex flex-wrap items-center gap-2">
+						{#if !editing}
+							<button
+								type="button"
+								onclick={() => {
+									drafts = {};
+									editing = true;
+								}}
+								class="rounded-xl border border-violet-800 bg-white px-5 py-3 font-semibold text-violet-800 transition hover:bg-violet-50"
+							>
+								Cargar notas
+							</button>
+						{:else}
+							<button
+								type="button"
+								onclick={() => {
+									editing = false;
+									drafts = {};
+								}}
+								class="rounded-xl border border-slate-600 px-5 py-3 font-medium text-slate-200 hover:bg-slate-800"
+							>
+								Cancelar
+							</button>
+						{/if}
 						<button
 							type="button"
-							onclick={() => {
-								drafts = {};
-								editing = true;
-							}}
-							class="rounded-xl bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-500"
-						>
-							Cargar notas
-						</button>
-					{:else}
-						<button
-							type="button"
+							disabled={pendingChanges.length > 0 || pendingConditionChanges.length > 0}
 							onclick={() => {
 								editing = false;
 								drafts = {};
+								rosterOpen = true;
 							}}
-							class="rounded-xl border border-slate-600 px-5 py-3 font-medium text-slate-200 hover:bg-slate-800"
+							title={pendingChanges.length || pendingConditionChanges.length
+								? 'Guardá o cancelá los cambios de notas primero'
+								: 'Administrar alumnos de la comisión'}
+							class="inline-flex items-center gap-2 rounded-xl border border-violet-800 bg-white px-5 py-3 font-semibold text-violet-800 transition hover:bg-violet-50 disabled:opacity-50"
 						>
-							Cancelar
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								class="size-5"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								><circle cx="9" cy="7" r="3" /><path
+									d="M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 8a3 3 0 0 1 0 6m1 1a5 5 0 0 1 4 5"
+								/></svg
+							>Gestionar alumnos
 						</button>
-					{/if}
+						<button
+							type="button"
+							onclick={printSavedSheet}
+							disabled={printingSheet ||
+								rosterOpen ||
+								pendingChanges.length > 0 ||
+								pendingConditionChanges.length > 0}
+							title="Imprimir la planilla guardada con membrete institucional"
+							class="inline-flex items-center gap-2 rounded-xl border border-violet-800 bg-white px-5 py-3 font-semibold text-violet-800 transition hover:bg-violet-50 disabled:opacity-50"
+						>
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								class="size-5"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								><path
+									d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"
+								/></svg
+							>
+							{printingSheet ? 'Preparando impresión…' : 'Imprimir'}
+						</button>
+					</div>
 				</div>
 
 				{#if !data.sheet.storageReady}
@@ -481,9 +577,15 @@
 				</div>
 			{/if}
 		</section>
-	{:else}
-		<div class="rounded-2xl border border-dashed border-slate-700 p-10 text-center text-slate-400">
-			Seleccioná una materia y comisión para visualizar su planilla.
-		</div>
 	{/if}
 </div>
+
+{#if rosterOpen && data.sheet}
+	<RosterDialog
+		commissionId={data.sheet.commissionId}
+		subject={data.sheet.subject}
+		onClose={() => {
+			rosterOpen = false;
+		}}
+	/>
+{/if}

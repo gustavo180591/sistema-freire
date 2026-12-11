@@ -558,7 +558,7 @@ export const actions: Actions = {
 			CAREER: { canCreate: false, canRead: true, canUpdate: false, canDelete: false },
 			SUBJECT: { canCreate: false, canRead: true, canUpdate: false, canDelete: false },
 			SUBJECT_COMMISSION: { canCreate: false, canRead: true, canUpdate: false, canDelete: false },
-			SUBJECT_ENROLLMENT: { canCreate: false, canRead: true, canUpdate: false, canDelete: false },
+			SUBJECT_ENROLLMENT: { canCreate: true, canRead: true, canUpdate: true, canDelete: false },
 			ACADEMIC_TERM: { canCreate: false, canRead: true, canUpdate: false, canDelete: false },
 
 			STUDENT_CHARGE: { canCreate: false, canRead: false, canUpdate: false, canDelete: false },

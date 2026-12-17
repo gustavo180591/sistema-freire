@@ -354,5 +354,200 @@ test.describe('Gestionar alumnos desde planilla', () => {
 				await cleanup(d);
 			}
 		});
+
+		test(`${viewport.name}: carga rápida en disponibles`, async ({ browser }) => {
+			test.setTimeout(90000);
+
+			const d = await fixture();
+			const entities = ['GRADE', 'SUBJECT_ENROLLMENT'] as const;
+			const previous = await prisma.permission.findMany({
+				where: { roleCode: 'PRECEPTOR', entity: { in: [...entities] } }
+			});
+			const context = await browser.newContext({
+				viewport: { width: viewport.width, height: viewport.height }
+			});
+
+			try {
+				for (const entity of entities) {
+					await prisma.permission.upsert({
+						where: { roleCode_entity: { roleCode: 'PRECEPTOR', entity } },
+						create: {
+							roleCode: 'PRECEPTOR',
+							entity,
+							canRead: true,
+							canCreate: true,
+							canUpdate: true,
+							canDelete: false
+						},
+						update: {
+							canRead: true,
+							canCreate: true,
+							canUpdate: true,
+							canDelete: false
+						}
+					});
+				}
+
+				const cases = [
+					{ student: d.students[1], state: 'APPROVED' },
+					{ student: d.students[3], state: 'PROMOTED' }
+				] as const;
+
+				for (const { student, state } of cases) {
+					const promoted = state === 'PROMOTED';
+					const now = new Date();
+
+					await prisma.studentSubjectStatus.create({
+						data: {
+							studentId: student.id,
+							subjectId: d.subject.id,
+							manualTrajectoryState: state,
+							manualTrajectoryStateUpdatedAt: now,
+							approved: true,
+							promoted,
+							regularityStatus: 'REGULAR',
+							academicStatus: promoted ? 'PROMOCIONADO' : 'APROBADO',
+							courseStatus: promoted ? 'PROMOTED' : 'PASSED_COURSE',
+							promotionDate: promoted ? now : null,
+							finalApprovalDate: promoted ? now : null
+						}
+					});
+
+					await prisma.subjectAccreditation.create({
+						data: {
+							studentId: student.id,
+							subjectId: d.subject.id,
+							type: promoted ? 'PROMOTION' : 'UNSPECIFIED',
+							source: 'MANUAL',
+							accreditedAt: promoted ? now : null,
+							academicYear: promoted ? 2026 : null,
+							createdByUserId: d.actor.id
+						}
+					});
+				}
+
+				const snapshots = await Promise.all(
+					cases.map(async ({ student }) => {
+						const where = {
+							studentId_subjectId: {
+								studentId: student.id,
+								subjectId: d.subject.id
+							}
+						};
+						return {
+							where,
+							status: await prisma.studentSubjectStatus.findUniqueOrThrow({ where }),
+							accreditation: await prisma.subjectAccreditation.findUniqueOrThrow({ where })
+						};
+					})
+				);
+
+				await context.addCookies([
+					{ name: 'session', value: d.token, url: origin, httpOnly: true, sameSite: 'Lax' }
+				]);
+
+				const page = await context.newPage();
+				await page.goto(
+					`${origin}/preceptor/planillas-calificaciones?commissionId=${d.commission.id}`
+				);
+				await page.getByRole('button', { name: 'Gestionar alumnos', exact: true }).click();
+
+				const modal = page.getByRole('dialog', { name: 'Gestionar alumnos' });
+				await modal.getByRole('button', { name: 'Disponibles', exact: true }).click();
+
+				for (const { student } of cases) {
+					await modal.getByLabel('Buscar alumno').fill(student.firstName);
+					await modal.getByRole('button', { name: 'Buscar', exact: true }).click();
+
+					const row = modal.getByTestId(`roster-student-${student.id}`);
+					await expect(row.getByRole('checkbox')).toBeEnabled();
+					await row.getByRole('checkbox').check();
+					await modal.getByLabel(/Confirmo agregar/).check();
+					await modal
+						.getByRole('button', {
+							name: 'Agregar seleccionados (1)',
+							exact: true
+						})
+						.click();
+
+					await expect(
+						modal.getByText('1 inscripción(es) actualizada(s).', { exact: true })
+					).toBeVisible();
+				}
+
+				await modal.getByRole('button', { name: 'Cerrar', exact: true }).click();
+				await page.reload();
+				await page.getByRole('button', { name: 'Cargar notas', exact: true }).click();
+
+				for (const { student } of cases) {
+					const row = page.getByRole('row').filter({
+						hasText: `${student.lastName}, ${student.firstName}`
+					});
+					await expect(row).toBeVisible();
+					await row
+						.getByRole('textbox', { name: /^Nota / })
+						.first()
+						.fill('7');
+				}
+
+				await page
+					.getByRole('button', {
+						name: 'Guardar calificaciones',
+						exact: true
+					})
+					.click();
+
+				await expect(page.getByText(/calificaciones guardadas correctamente/)).toBeVisible();
+
+				for (const snapshot of snapshots) {
+					expect(
+						await prisma.studentSubjectStatus.findUniqueOrThrow({ where: snapshot.where })
+					).toEqual(snapshot.status);
+
+					expect(
+						await prisma.subjectAccreditation.findUniqueOrThrow({ where: snapshot.where })
+					).toEqual(snapshot.accreditation);
+
+					const enrollment = await prisma.subjectEnrollment.findFirstOrThrow({
+						where: {
+							studentId: snapshot.where.studentId_subjectId.studentId,
+							commissionId: d.commission.id,
+							status: 'ACTIVE'
+						}
+					});
+
+					const cell = await prisma.courseSheetCell.findUniqueOrThrow({
+						where: {
+							subjectEnrollmentId_slot: {
+								subjectEnrollmentId: enrollment.id,
+								slot: 'practical1'
+							}
+						}
+					});
+					expect(Number(cell.value)).toBe(7);
+				}
+			} finally {
+				await context.close();
+
+				for (const entity of entities) {
+					const old = previous.find((r) => r.entity === entity);
+					if (old) {
+						await prisma.permission.update({
+							where: { roleCode_entity: { roleCode: 'PRECEPTOR', entity } },
+							data: {
+								canRead: old.canRead,
+								canCreate: old.canCreate,
+								canUpdate: old.canUpdate,
+								canDelete: old.canDelete
+							}
+						});
+					} else {
+						await prisma.permission.deleteMany({ where: { roleCode: 'PRECEPTOR', entity } });
+					}
+				}
+
+				await cleanup(d);
+			}
+		});
 	}
 });

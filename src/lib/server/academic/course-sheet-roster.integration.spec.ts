@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '$lib/server/db/prisma';
 import { changeCourseSheetRoster, loadCourseSheetRoster } from './course-sheet-roster-service';
 import { loadPreceptorCourseSheet } from './course-grade-sheet-service';
+import { saveManualTrajectoryStates } from './manual-trajectory-state-service';
 
 const TEST_URL = 'postgresql://freire_test:freire_test@127.0.0.1:55441/freire_planillas_test';
 const enabled = process.env.FREIRE_ROSTER_INTEGRATION === '1';
@@ -366,6 +367,116 @@ describe.skipIf(!enabled)('Gestión de alumnos de planilla: PostgreSQL aislado',
 		});
 		await expect(change('add', s.id)).resolves.toEqual({ changed: 1, occupied: 2 });
 	});
+
+	it.each(['APPROVED', 'PROMOTED'] as const)(
+		'permite agregar desde carga rápida: %s sin alterar la trayectoria',
+		async (state) => {
+			const a = f();
+			const student = a.students[1];
+
+			await saveManualTrajectoryStates({
+				studentId: student.id,
+				yearLevel: a.subject.yearLevel,
+				userId: a.actor.id,
+				changes: [{ subjectId: a.subject.id, status: state }]
+			});
+
+			const where = {
+				studentId_subjectId: {
+					studentId: student.id,
+					subjectId: a.subject.id
+				}
+			};
+
+			const accreditation = await prisma.subjectAccreditation.findUniqueOrThrow({ where });
+
+			const status = await prisma.studentSubjectStatus.findUniqueOrThrow({ where });
+
+			expect(status.manualTrajectoryState).toBe(state);
+			expect(status.approved).toBe(true);
+
+			const roster = await loadCourseSheetRoster({
+				...scope(),
+				operation: 'add'
+			});
+
+			expect(roster.rows.find((row) => row.id === student.id)).toMatchObject({
+				eligible: true,
+				reason: null
+			});
+
+			await expect(change('add', student.id)).resolves.toEqual({ changed: 1, occupied: 2 });
+
+			expect(await prisma.subjectAccreditation.findUniqueOrThrow({ where })).toEqual(accreditation);
+
+			expect(await prisma.studentSubjectStatus.findUniqueOrThrow({ where })).toEqual(status);
+
+			const sheet = await loadPreceptorCourseSheet(
+				scope().allowedLocationIds,
+				scope().commissionId
+			);
+
+			expect(sheet.sheet?.rows).toHaveLength(2);
+
+			const enrollment = await prisma.subjectEnrollment.findFirstOrThrow({
+				where: { studentId: student.id, commissionId: a.commission.id }
+			});
+
+			await expect(
+				change('remove', student.id, enrollment.updatedAt.toISOString())
+			).resolves.toEqual({ changed: 1, occupied: 1 });
+
+			const removed = await prisma.subjectEnrollment.findUniqueOrThrow({
+				where: { id: enrollment.id }
+			});
+
+			await expect(change('restore', student.id, removed.updatedAt.toISOString())).resolves.toEqual(
+				{ changed: 1, occupied: 2 }
+			);
+
+			expect(await prisma.subjectAccreditation.findUniqueOrThrow({ where })).toEqual(accreditation);
+			expect(await prisma.studentSubjectStatus.findUniqueOrThrow({ where })).toEqual(status);
+
+			await expect(change('add', student.id)).rejects.toMatchObject({ status: 409 });
+
+			expect(await count()).toBe(2);
+		}
+	);
+
+	it('mantiene el bloqueo cuando existe un resultado oficial anterior', async () => {
+		const a = f();
+		const student = a.students[1];
+
+		await saveManualTrajectoryStates({
+			studentId: student.id,
+			yearLevel: a.subject.yearLevel,
+			userId: a.actor.id,
+			changes: [{ subjectId: a.subject.id, status: 'PROMOTED' }]
+		});
+
+		await prisma.subjectEnrollment.create({
+			data: {
+				studentId: student.id,
+				subjectId: a.subject.id,
+				careerId: a.career.id,
+				studyPlanId: a.plan.id,
+				academicYear: 2025,
+				status: 'ACTIVE',
+				courseResult: {
+					create: {
+						approved: true,
+						confirmedAt: new Date(),
+						confirmedByUserId: a.actor.id
+					}
+				}
+			}
+		});
+
+		await expect(change('add', student.id)).rejects.toMatchObject({ status: 409 });
+
+		expect(await count()).toBe(1);
+	});
+
 	it('no inscribe dos veces una materia ya acreditada', async () => {
 		const a = f();
 		const s = a.students[1];

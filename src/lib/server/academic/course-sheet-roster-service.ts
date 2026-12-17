@@ -105,7 +105,8 @@ async function officialResultExists(
 	db: Db,
 	ctx: Context,
 	studentId: string,
-	existing: Enrollment | null
+	existing: Enrollment | null,
+	allowQuickManual = false
 ) {
 	if (
 		existing?.courseResult?.confirmedAt ||
@@ -116,13 +117,56 @@ async function officialResultExists(
 	const [accreditation, status] = await Promise.all([
 		db.subjectAccreditation.findUnique({
 			where: { studentId_subjectId: { studentId, subjectId: ctx.commission.subjectId } },
-			select: { id: true }
+			select: {
+				id: true,
+				type: true,
+				source: true,
+				grade: true,
+				evaluationId: true,
+				subjectEnrollmentId: true
+			}
 		}),
 		db.studentSubjectStatus.findUnique({
 			where: { studentId_subjectId: { studentId, subjectId: ctx.commission.subjectId } },
-			select: { approved: true, promoted: true }
+			select: {
+				approved: true,
+				promoted: true,
+				manualTrajectoryState: true,
+				manualTrajectoryStateUpdatedAt: true
+			}
 		})
 	]);
+
+	// La carga rápida no debe impedir incorporar al alumno a la planilla.
+	const isQuickManual =
+		accreditation?.source === 'MANUAL' &&
+		accreditation.grade === null &&
+		accreditation.evaluationId === null &&
+		accreditation.subjectEnrollmentId === null &&
+		status?.approved === true &&
+		status.manualTrajectoryStateUpdatedAt !== null &&
+		((accreditation.type === 'UNSPECIFIED' &&
+			status.manualTrajectoryState === 'APPROVED' &&
+			!status.promoted) ||
+			(accreditation.type === 'PROMOTION' &&
+				status.manualTrajectoryState === 'PROMOTED' &&
+				status.promoted));
+
+	if (allowQuickManual && isQuickManual) {
+		const officialCourseResult = await db.courseResult.findFirst({
+			where: {
+				subjectEnrollment: {
+					studentId,
+					subjectId: ctx.commission.subjectId
+				},
+				OR: [{ confirmedAt: { not: null } }, { approved: true }, { promoted: true }]
+			},
+			select: { id: true }
+		});
+
+		return Boolean(officialCourseResult);
+	}
+
 	return Boolean(accreditation || status?.approved || status?.promoted);
 }
 
@@ -145,7 +189,7 @@ async function checkCandidate(
 	if (operation === 'remove') {
 		if (!existing || existing.commissionId !== c.id || existing.status !== 'ACTIVE')
 			return 'No existe una inscripción activa en esta comisión';
-		if (await officialResultExists(db, ctx, student.id, existing))
+		if (await officialResultExists(db, ctx, student.id, existing, true))
 			return 'Existe un resultado oficial: requiere rectificación';
 		return null;
 	}
@@ -158,7 +202,7 @@ async function checkCandidate(
 			? 'Ya existe una inscripción a la materia en otra comisión del período'
 			: 'Ya existe una inscripción a esta materia';
 	}
-	if (await officialResultExists(db, ctx, student.id, existing))
+	if (await officialResultExists(db, ctx, student.id, existing, true))
 		return 'La materia ya tiene una acreditación o resultado oficial';
 	const curriculum = await getStudentEnrollmentCurriculum(student.id, db);
 	if (

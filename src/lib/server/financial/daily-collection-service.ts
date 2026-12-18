@@ -168,14 +168,9 @@ export async function getDailyCollection(
 			filters.concept
 		);
 		if (!allocation) continue;
-		const responsible =
-			p.receipt?.issuedBy === p.userId && p.receipt.issuedByName
-				? p.receipt.issuedByName
-				: p.user
-					? p.user.firstName + ' ' + p.user.lastName
-					: p.receipt?.issuedByName
-						? p.receipt.issuedByName + ' (emisor del recibo)'
-						: 'Sin identificar';
+		const responsible = p.user
+			? p.user.firstName + ' ' + p.user.lastName
+			: 'Sin responsable registrado';
 		all.push({
 			id: p.id,
 			student: p.student.lastName + ', ' + p.student.firstName,
@@ -189,7 +184,7 @@ export async function getDailyCollection(
 					p.receipt.receiptYear
 				: null,
 			receiptCancelled: p.receipt?.status === 'CANCELLED',
-			responsibleId: p.userId ?? p.receipt?.issuedBy ?? null,
+			responsibleId: p.userId,
 			responsible,
 			method: p.method as CollectionMethod,
 			amount: allocation.amount,

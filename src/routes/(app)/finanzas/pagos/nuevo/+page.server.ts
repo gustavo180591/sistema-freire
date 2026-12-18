@@ -292,6 +292,7 @@ export const actions: Actions = {
 			if (amount > 0) {
 				createdPayment = await tx.payment.create({
 					data: {
+						userId: locals.user!.id,
 						studentId,
 						amount,
 						method,

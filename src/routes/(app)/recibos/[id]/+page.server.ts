@@ -27,6 +27,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	return {
 		receipt: context.receipt,
+		collectors: context.collectors,
 		institutional: context.institutional,
 		gmailDraft: {
 			recipient: context.recipientEmail,

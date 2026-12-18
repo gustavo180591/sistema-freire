@@ -226,13 +226,13 @@ describe.skipIf(!enabled)('Recaudación diaria PostgreSQL aislado', () => {
 		expect(result.summary.count).toBe(2);
 	});
 
-	it('identifica al emisor del recibo cuando el pago antiguo no registra responsable', async () => {
+	it('no confunde al emisor del recibo con el cobrador', async () => {
 		const result = await getDailyCollection(
 			actor(userId, 'SECRETARIA'),
 			parseCollectionFilters(new URL('http://localhost/report?date=2026-12-20'))
 		);
-		expect(result.rows[0].responsible).toBe('Yesi Prueba (emisor del recibo)');
-		expect(result.rows[0].responsibleId).toBe(userId);
+		expect(result.rows[0].responsible).toBe('Sin responsable registrado');
+		expect(result.rows[0].responsibleId).toBeNull();
 	});
 
 	it('respeta la sede histórica del recibo y rechaza acceso a otra sede', async () => {

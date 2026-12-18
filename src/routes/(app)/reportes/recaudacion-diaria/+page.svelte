@@ -29,6 +29,12 @@
 		<p class="mt-2 text-sm text-slate-400">
 			Cobros de alumnos por fecha y sede, con detalle para el contador.
 		</p>
+		<a
+			href="/reportes/recaudacion-diaria/historial"
+			class="mt-4 inline-block rounded-xl border border-indigo-600 px-4 py-2 font-semibold text-indigo-300"
+		>
+			Historial por mes
+		</a>
 		<form method="GET" class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 			<label class="text-sm font-medium">
 				Fecha

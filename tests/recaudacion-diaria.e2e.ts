@@ -131,6 +131,24 @@ test.describe('Recaudación diaria', () => {
 			const path = await download.path();
 			expect(path).toBeTruthy();
 			expect((await readFile(path!)).subarray(0, 4).toString()).toBe('%PDF');
+
+			await page.getByRole('link', { name: 'Historial por mes' }).click();
+			await expect(page.getByRole('heading', { name: 'Historial de recaudación' })).toBeVisible();
+
+			await page.getByRole('combobox', { name: 'Sede' }).selectOption(fixture.location.id);
+			await page.getByRole('button', { name: 'Consultar' }).click();
+
+			const row = page.getByRole('row').filter({ hasText: '18/12/2026' });
+			await expect(row).toBeVisible();
+			await expect(row).toContainText('$ 1.200,50');
+
+			const print = row.getByRole('link', { name: /Imprimir recaudación/ });
+			const href = await print.getAttribute('href');
+			const response = await page.request.get(new URL(href!, page.url()).toString());
+
+			expect(response.ok()).toBe(true);
+			expect(response.headers()['content-disposition']).toContain('inline');
+			expect((await response.body()).subarray(0, 4).toString()).toBe('%PDF');
 		} finally {
 			await prisma.$transaction(async (tx) => {
 				await tx.auditLog.deleteMany({ where: { userId: fixture.actor.id } });

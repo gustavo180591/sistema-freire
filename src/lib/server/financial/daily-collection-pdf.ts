@@ -1,4 +1,6 @@
 import PDFDocument from 'pdfkit';
+import { getInstitutionalLetterheadAsset } from '$lib/server/institution/institutional-letterhead-service';
+import { drawInstitutionalLetterhead } from '$lib/server/pdf/institutional-letterhead';
 import {
 	COLLECTION_METHODS,
 	COLLECTION_CONCEPTS,
@@ -9,6 +11,7 @@ import {
 import type { DailyCollection } from './daily-collection-service';
 
 export async function generateDailyCollectionPdf(report: DailyCollection): Promise<Buffer> {
+	const letterhead = await getInstitutionalLetterheadAsset();
 	const doc = new PDFDocument({
 		size: 'A4',
 		margin: 40,
@@ -33,18 +36,18 @@ export async function generateDailyCollectionPdf(report: DailyCollection): Promi
 		: 'Todos';
 
 	function heading() {
+		drawInstitutionalLetterhead(doc, letterhead, {
+			horizontalMargin: 40,
+			gapAfter: 10
+		});
 		doc
 			.font('Helvetica-Bold')
 			.fontSize(13)
 			.fillColor('#172554')
-			.text('ISFD "PAULO FREIRE" 1117', 40, 28, { width });
-		doc
-			.font('Helvetica')
-			.fontSize(9)
-			.fillColor('#475569')
-			.text('Reporte financiero · Recaudación diaria', 40, 46, { width });
-		doc.y = 68;
+			.text('Reporte financiero · Recaudación diaria', 40, doc.y, { width });
+		doc.moveDown(0.5);
 	}
+
 	heading();
 	doc.on('pageAdded', heading);
 

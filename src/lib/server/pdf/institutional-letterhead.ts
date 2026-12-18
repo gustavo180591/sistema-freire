@@ -12,15 +12,14 @@ interface InstitutionalLetterheadOptions {
 	gapAfter?: number;
 }
 
-export async function addInstitutionalLetterhead(
+export function drawInstitutionalLetterhead(
 	doc: PDFDocumentInstance,
+	asset: { buffer: Buffer },
 	options: InstitutionalLetterheadOptions = {}
-): Promise<void> {
+): void {
 	const top = options.top ?? 22;
 	const horizontalMargin = options.horizontalMargin ?? 25;
 	const gapAfter = options.gapAfter ?? 28;
-
-	const asset = await getInstitutionalLetterheadAsset();
 
 	const width = doc.page.width - horizontalMargin * 2;
 	const height = width / LETTERHEAD_ASPECT_RATIO;
@@ -32,4 +31,11 @@ export async function addInstitutionalLetterhead(
 	});
 
 	doc.y = top + height + gapAfter;
+}
+
+export async function addInstitutionalLetterhead(
+	doc: PDFDocumentInstance,
+	options: InstitutionalLetterheadOptions = {}
+): Promise<void> {
+	drawInstitutionalLetterhead(doc, await getInstitutionalLetterheadAsset(), options);
 }

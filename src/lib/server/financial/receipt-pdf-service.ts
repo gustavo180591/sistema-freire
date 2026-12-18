@@ -71,7 +71,7 @@ function drawCell(
 }
 
 export async function generateFinancialReceiptPdf(context: ReceiptDocumentContext) {
-	const { receipt, institutional } = context;
+	const { receipt, institutional, collectors } = context;
 
 	const paymentDate = receipt.payments.length === 1 ? (receipt.payments[0]?.paidAt ?? null) : null;
 
@@ -274,6 +274,19 @@ export async function generateFinancialReceiptPdf(context: ReceiptDocumentContex
 		doc.font('Helvetica').fontSize(8.5).text(`Referencia: ${receipt.paymentReference}`);
 	}
 
+	doc
+		.font('Helvetica')
+		.fontSize(9)
+		.text(
+			'Responsables del cobro: ' +
+				[...collectors.names, ...(collectors.missing ? ['Sin responsable registrado'] : [])].join(
+					' / '
+				),
+			left,
+			doc.y,
+			{ width: contentWidth }
+		);
+
 	if (receipt.observations) {
 		doc.moveDown(0.5);
 		doc.font('Helvetica-Bold').fontSize(8.5).text('Observaciones:');
@@ -316,6 +329,23 @@ export async function generateFinancialReceiptPdf(context: ReceiptDocumentContex
 			align: 'center'
 		}
 	);
+
+	const collectorSignature =
+		collectors.names.length === 1 && !collectors.missing
+			? collectors.names[0]
+			: collectors.names.length
+				? 'Ver responsables del cobro'
+				: 'Sin responsable registrado';
+
+	doc
+		.font('Helvetica')
+		.fontSize(8)
+		.text(collectorSignature, doc.page.width - left - 210, signatureY + 19, {
+			width: 185,
+			height: 24,
+			align: 'center',
+			ellipsis: true
+		});
 
 	if (institutional.receiptFooter) {
 		doc

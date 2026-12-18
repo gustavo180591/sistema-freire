@@ -119,6 +119,11 @@ export async function createReceiptForPayment(paymentId: string, userId: string)
 			: forgivenessNotes.join('\n');
 	}
 
+	const issuer = await prisma.user.findUniqueOrThrow({
+		where: { id: userId },
+		select: { firstName: true, lastName: true }
+	});
+
 	const currentYear = new Date().getFullYear();
 
 	const receipt = await prisma.$transaction(async (tx) => {
@@ -212,9 +217,7 @@ export async function createReceiptForPayment(paymentId: string, userId: string)
 				paymentReference: payment.reference,
 
 				issuedBy: userId,
-				issuedByName: payment.user
-					? `${payment.user.firstName} ${payment.user.lastName}`
-					: 'Sistema',
+				issuedByName: `${issuer.firstName} ${issuer.lastName}`,
 
 				observations: observations || null
 			}
@@ -275,7 +278,9 @@ export async function getReceiptById(receiptId: string) {
 		},
 		include: {
 			items: true,
-			payments: true,
+			payments: {
+				include: { user: { select: { firstName: true, lastName: true } } }
+			},
 			location: true
 		}
 	});

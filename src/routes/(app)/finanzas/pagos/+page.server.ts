@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { requirePermission } from '$lib/server/auth/permissions-granular';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '$lib/server/db/prisma';
 import { financialService } from '$lib/server/financial/financial-service';
@@ -32,13 +33,15 @@ export const load: PageServerLoad = async () => {
 };
 
 export const actions: Actions = {
-	registerPayment: async ({ request }) => {
-		const formData = await request.formData();
-		const userId = formData.get('userId') as string;
+	registerPayment: async ({ request, locals }) => {
+		const userId = locals.user?.id;
 
 		if (!userId) {
-			return fail(400, { error: 'Usuario no autenticado' });
+			return fail(401, { error: 'Usuario no autenticado' });
 		}
+
+		await requirePermission(locals.user, 'PAYMENT', 'create');
+		const formData = await request.formData();
 
 		try {
 			const studentId = formData.get('studentId') as string;

@@ -1,3 +1,4 @@
+import { getPaymentCollectors } from '$lib/financial/payment-collectors';
 import { prisma } from '$lib/server/db/prisma';
 import { getReceiptById, INSTITUTIONAL_DATA } from '$lib/server/financial/receipt-service';
 
@@ -74,6 +75,7 @@ export async function getReceiptDocumentContext(receiptId: string) {
 	const recipientEmail = receipt.student?.user?.email?.trim() || null;
 
 	return {
+		collectors: getPaymentCollectors(receipt.payments),
 		receipt,
 		institutional,
 		recipientEmail

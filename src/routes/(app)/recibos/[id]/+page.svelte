@@ -522,6 +522,13 @@
 			<!-- ===================================================
 			     FIRMAS
 			     =================================================== -->
+			{#if data.collectors.names.length > 1 || data.collectors.missing}
+				<p class="mb-2 text-center text-[9px]">
+					Responsables del cobro
+					{data.collectors.names.join(' / ')}
+					{data.collectors.missing ? ' · Sin responsable registrado' : ''}
+				</p>
+			{/if}
 			<section class="receipt-signature-section">
 				<div class="grid grid-cols-2 gap-[22mm] px-3 pt-4">
 					<div class="text-center">
@@ -542,7 +549,13 @@
 								{institutional.signatureRightLabel}
 							</p>
 
-							<p class="mt-4 text-[9px]">Aclaración: ________________________</p>
+							<p class="mt-4 text-[9px]">
+								{data.collectors.names.length === 1 && !data.collectors.missing
+									? data.collectors.names[0]
+									: data.collectors.names.length
+										? 'Ver responsables del cobro'
+										: 'Sin responsable registrado'}
+							</p>
 						</div>
 					</div>
 				</div>

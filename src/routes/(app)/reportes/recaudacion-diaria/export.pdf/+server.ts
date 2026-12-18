@@ -23,7 +23,11 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	return new Response(new Uint8Array(pdf), {
 		headers: {
 			'Content-Type': 'application/pdf',
-			'Content-Disposition': 'attachment; filename="recaudacion-' + filters.day + '.pdf"',
+			'Content-Disposition':
+				(url.searchParams.get('print') === '1' ? 'inline' : 'attachment') +
+				'; filename="recaudacion-' +
+				filters.day +
+				'.pdf"',
 			'Cache-Control': 'private, no-store'
 		}
 	});

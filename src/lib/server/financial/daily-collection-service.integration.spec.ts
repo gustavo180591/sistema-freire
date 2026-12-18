@@ -4,6 +4,7 @@ import type { RoleCode } from '@prisma/client';
 import { prisma } from '$lib/server/db/prisma';
 import { getDailyCollection, parseCollectionFilters } from './daily-collection-service';
 import { generateDailyCollectionPdf } from './daily-collection-pdf';
+import { getCollectionArchive } from './collection-archive-service';
 
 const URL_TEST = 'postgresql://freire_test:freire_test@127.0.0.1:55441/freire_report_test';
 const enabled = process.env.FREIRE_DAILY_COLLECTION_INTEGRATION === '1';
@@ -235,6 +236,19 @@ describe.skipIf(!enabled)('Recaudación diaria PostgreSQL aislado', () => {
 		expect(result.rows[0].responsibleId).toBeNull();
 	});
 
+	it('agrupa el historial y respeta los permisos por sede', async () => {
+		const archive = await getCollectionArchive(actor(userId, 'SECRETARIA'), locationA);
+		const day = archive.months
+			.flatMap((month) => month.days)
+			.find((entry) => entry.day === '2026-12-18');
+
+		expect(day).toMatchObject({ count: 2, total: '170.50' });
+
+		await expect(
+			getCollectionArchive(actor(userId, 'SECRETARIA'), locationB)
+		).rejects.toMatchObject({ status: 403 });
+	});
+
 	it('respeta la sede histórica del recibo y rechaza acceso a otra sede', async () => {
 		await expect(
 			getDailyCollection(actor(userId, 'SECRETARIA'), filters('&location=' + locationB))
@@ -256,6 +270,7 @@ describe.skipIf(!enabled)('Recaudación diaria PostgreSQL aislado', () => {
 		const repeated = { ...result, rows: Array.from({ length: 100 }, () => result.rows[0]) };
 		const pdf = await generateDailyCollectionPdf(repeated);
 		expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+		expect(pdf.toString('latin1')).toContain('/Subtype /Image');
 		expect((pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length).toBeGreaterThan(1);
 	});
 

@@ -1,7 +1,9 @@
 import type { PageServerLoad } from './$types';
 import { prisma } from '$lib/server/db/prisma';
+import { checkPermission } from '$lib/server/auth/permissions-granular';
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ locals }) => {
+	const canViewDailyCollection = await checkPermission(locals.user, 'FINANCIAL_REPORT', 'read');
 	const [activeStudents, activeSubjects, studentsWithDebt, payslipConfig] = await Promise.all([
 		prisma.student.count({
 			where: { status: 'ACTIVE' }
@@ -26,6 +28,19 @@ export const load: PageServerLoad = async () => {
 	const hasPayslipPortal = Boolean(payslipPortalUrl);
 
 	const reports = [
+		...(canViewDailyCollection
+			? [
+					{
+						id: 'daily-collection',
+						title: 'Recaudación diaria',
+						description: 'Cobros de alumnos por fecha, sede y medio de pago.',
+						format: 'PDF',
+						href: '/reportes/recaudacion-diaria',
+						status: 'available' as const,
+						isExternal: false
+					}
+				]
+			: []),
 		{
 			id: 'academic-summary',
 			title: 'Reporte académico general',
